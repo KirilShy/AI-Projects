@@ -1,0 +1,19 @@
+{
+    "name": "NSWorld.Bridge",
+    "rootNamespace": "NSWorld.Bridge",
+    "references": [
+        "NSWorld.Core",
+        "NSWorld.Navigation",
+        "NSWorld.World",
+        "NSWorld.Agents"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

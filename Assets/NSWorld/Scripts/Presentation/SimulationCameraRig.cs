@@ -1,0 +1,237 @@
+using NSWorld.Agents;
+using NSWorld.Core;
+using UnityEngine;
+
+namespace NSWorld.Presentation
+{
+    public enum CameraMode
+    {
+        Orbit = 0,
+        FreeFly = 1,
+        Follow = 2
+    }
+
+    /// <summary>
+    /// The operator's camera: orbit the district, fly through it, or ride along with a single agent.
+    ///
+    /// Three modes because the three questions differ — "what does the district look like",
+    /// "what is happening on that street", and "what is that one agent doing". Follow mode in
+    /// particular is how you debug an agent's behaviour, so it is a feature of the simulation tool
+    /// rather than a nicety.
+    /// </summary>
+    [AddComponentMenu("NS World/Presentation/Simulation Camera Rig")]
+    [RequireComponent(typeof(Camera))]
+    public sealed class SimulationCameraRig : MonoBehaviour, ISimulationSystem
+    {
+        [Header("Mode")]
+        [SerializeField] CameraMode mode = CameraMode.Orbit;
+
+        [Header("Orbit")]
+        [SerializeField] Vector3 focusPoint = Vector3.zero;
+        [SerializeField] float orbitDistance = 95f;
+        [SerializeField] float minDistance = 6f;
+        [SerializeField] float maxDistance = 380f;
+        [SerializeField] float orbitYaw = 40f;
+        [SerializeField] float orbitPitch = 33f;
+
+        [Header("Movement")]
+        [SerializeField] float moveSpeed = 22f;
+        [SerializeField] float boostMultiplier = 3.5f;
+        [SerializeField] float lookSensitivity = 0.16f;
+        [SerializeField] float zoomSpeed = 900f;
+        [SerializeField] float smoothing = 12f;
+
+        [Header("Follow")]
+        [SerializeField] Vector3 followOffset = new Vector3(0f, 3.2f, -5.5f);
+        [SerializeField] float followLerp = 6f;
+
+        SimulationContext _context;
+        Camera _camera;
+        Vector3 _targetPosition;
+        Quaternion _targetRotation;
+        float _flyYaw;
+        float _flyPitch;
+
+        public int InitializationOrder => 200; // last: it frames whatever the world turned out to be
+
+        public CameraMode Mode => mode;
+        public Agent FollowTarget { get; private set; }
+
+        public void Initialize(SimulationContext context)
+        {
+            _context = context;
+            context.RegisterService(this);
+
+            Bounds bounds = context.World.DistrictBounds;
+            focusPoint = new Vector3(bounds.center.x, 0f, bounds.center.z);
+            orbitDistance = Mathf.Clamp(
+                Mathf.Max(bounds.size.x, bounds.size.z) * 0.85f, minDistance, maxDistance);
+
+            ApplyOrbit(instant: true);
+        }
+
+        public void Shutdown() => _context = null;
+
+        void Awake()
+        {
+            _camera = GetComponent<Camera>();
+            _targetPosition = transform.position;
+            _targetRotation = transform.rotation;
+            Vector3 euler = transform.eulerAngles;
+            _flyPitch = euler.x;
+            _flyYaw = euler.y;
+        }
+
+        void Update()
+        {
+            CameraInputState input = CameraInput.Read();
+
+            if (input.CycleMode) CycleMode();
+            HandleSimulationHotkeys(input);
+
+            switch (mode)
+            {
+                case CameraMode.Orbit: UpdateOrbit(input); break;
+                case CameraMode.FreeFly: UpdateFreeFly(input); break;
+                case CameraMode.Follow: UpdateFollow(input); break;
+            }
+
+            float t = 1f - Mathf.Exp(-smoothing * Time.unscaledDeltaTime);
+            transform.SetPositionAndRotation(
+                Vector3.Lerp(transform.position, _targetPosition, t),
+                Quaternion.Slerp(transform.rotation, _targetRotation, t));
+        }
+
+        void HandleSimulationHotkeys(CameraInputState input)
+        {
+            if (_context == null) return;
+
+            if (input.TogglePause) _context.Clock.Paused = !_context.Clock.Paused;
+
+            if (Mathf.Abs(input.TimeScaleStep) > 0.01f)
+            {
+                float scale = _context.Clock.MinutesPerRealSecond;
+                _context.Clock.MinutesPerRealSecond = input.TimeScaleStep > 0f
+                    ? Mathf.Min(scale * 2f, 240f)
+                    : Mathf.Max(scale * 0.5f, 0.0625f);
+            }
+        }
+
+        void UpdateOrbit(CameraInputState input)
+        {
+            if (input.OrbitDrag)
+            {
+                orbitYaw += input.Look.x * lookSensitivity * 2f;
+                orbitPitch = Mathf.Clamp(orbitPitch - input.Look.y * lookSensitivity * 2f, 5f, 88f);
+            }
+
+            if (input.PanDrag || input.Move.sqrMagnitude > 0.01f)
+            {
+                Vector3 right = Quaternion.Euler(0f, orbitYaw, 0f) * Vector3.right;
+                Vector3 forward = Quaternion.Euler(0f, orbitYaw, 0f) * Vector3.forward;
+                float speed = moveSpeed * (input.Boost ? boostMultiplier : 1f) *
+                              Mathf.Clamp(orbitDistance / 80f, 0.35f, 3f);
+
+                Vector2 pan = input.PanDrag
+                    ? new Vector2(-input.Look.x, -input.Look.y) * 0.05f
+                    : input.Move;
+
+                focusPoint += (right * pan.x + forward * pan.y) * speed * Time.unscaledDeltaTime;
+            }
+
+            if (Mathf.Abs(input.Zoom) > 0.0001f)
+                orbitDistance = Mathf.Clamp(
+                    orbitDistance - input.Zoom * zoomSpeed * Time.unscaledDeltaTime,
+                    minDistance, maxDistance);
+
+            ApplyOrbit(instant: false);
+        }
+
+        void ApplyOrbit(bool instant)
+        {
+            Quaternion rotation = Quaternion.Euler(orbitPitch, orbitYaw, 0f);
+            _targetPosition = focusPoint - rotation * Vector3.forward * orbitDistance;
+            _targetRotation = rotation;
+
+            if (!instant) return;
+            transform.SetPositionAndRotation(_targetPosition, _targetRotation);
+        }
+
+        void UpdateFreeFly(CameraInputState input)
+        {
+            if (input.OrbitDrag)
+            {
+                _flyYaw += input.Look.x * lookSensitivity;
+                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * lookSensitivity, -88f, 88f);
+            }
+
+            if (Mathf.Abs(input.Zoom) > 0.0001f)
+                moveSpeed = Mathf.Clamp(moveSpeed * (1f + input.Zoom * 4f), 2f, 260f);
+
+            _targetRotation = Quaternion.Euler(_flyPitch, _flyYaw, 0f);
+            float speed = moveSpeed * (input.Boost ? boostMultiplier : 1f);
+
+            Vector3 motion = _targetRotation * new Vector3(input.Move.x, 0f, input.Move.y) +
+                             Vector3.up * input.Ascend;
+            _targetPosition += motion * speed * Time.unscaledDeltaTime;
+        }
+
+        void UpdateFollow(CameraInputState input)
+        {
+            if (FollowTarget == null)
+            {
+                mode = CameraMode.Orbit;
+                return;
+            }
+
+            if (input.OrbitDrag)
+            {
+                _flyYaw += input.Look.x * lookSensitivity;
+                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * lookSensitivity, -20f, 70f);
+            }
+
+            if (Mathf.Abs(input.Zoom) > 0.0001f)
+                followOffset.z = Mathf.Clamp(followOffset.z + input.Zoom * 40f, -30f, -2f);
+
+            Quaternion yaw = Quaternion.Euler(0f, _flyYaw, 0f);
+            Vector3 desired = FollowTarget.Position + yaw * followOffset;
+
+            _targetPosition = Vector3.Lerp(_targetPosition, desired, followLerp * Time.unscaledDeltaTime);
+            _targetRotation = Quaternion.LookRotation(
+                (FollowTarget.Position + Vector3.up * 1.2f) - _targetPosition, Vector3.up);
+        }
+
+        public void CycleMode()
+        {
+            mode = mode switch
+            {
+                CameraMode.Orbit => CameraMode.FreeFly,
+                CameraMode.FreeFly => FollowTarget != null ? CameraMode.Follow : CameraMode.Orbit,
+                _ => CameraMode.Orbit
+            };
+
+            if (mode != CameraMode.FreeFly) return;
+            Vector3 euler = transform.eulerAngles;
+            _flyPitch = euler.x > 180f ? euler.x - 360f : euler.x;
+            _flyYaw = euler.y;
+            _targetPosition = transform.position;
+        }
+
+        public void Follow(Agent agent)
+        {
+            FollowTarget = agent;
+            if (agent == null) return;
+            mode = CameraMode.Follow;
+            _flyYaw = transform.eulerAngles.y;
+        }
+
+        public void FocusOn(Vector3 point)
+        {
+            focusPoint = new Vector3(point.x, point.y, point.z);
+            mode = CameraMode.Orbit;
+            orbitDistance = Mathf.Clamp(orbitDistance, minDistance, 60f);
+        }
+
+        public Camera Camera => _camera;
+    }
+}

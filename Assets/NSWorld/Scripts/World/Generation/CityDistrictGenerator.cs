@@ -1,0 +1,757 @@
+using System.Collections.Generic;
+using NSWorld.Core;
+using NSWorld.Navigation;
+using Unity.AI.Navigation;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace NSWorld.World.Generation
+{
+    /// <summary>
+    /// Builds a futuristic city district from a <see cref="CityDistrictDefinition"/>: ground, roads,
+    /// lane markings, crossings, pavements, towers, parks, plazas, street lighting and traffic
+    /// signals — then bakes the pedestrian NavMesh over the result.
+    ///
+    /// Procedural rather than authored on purpose. It gives a believable district on day one with no
+    /// art dependency, it is deterministic from a seed (so two AI runs can be compared), and it
+    /// emits the structural <see cref="DistrictLayout"/> that later phases build vehicle lanes from.
+    /// Imported Blender assets slot in through the prefab fields on the definition, lot by lot.
+    /// </summary>
+    [AddComponentMenu("NS World/World/City District Generator")]
+    public sealed class CityDistrictGenerator : MonoBehaviour, ISimulationSystem
+    {
+        const float RoadTopY = 0.02f;
+        const float CrosswalkTopY = 0.05f;
+        const float PavementTopY = 0.18f;
+        const float CourtyardTopY = 0.19f;
+        const float SlabThickness = 0.5f;
+
+        [SerializeField] CityDistrictDefinition definition;
+        [SerializeField] bool generateOnInitialize = true;
+
+        readonly List<PointOfInterest> _pointsOfInterest = new List<PointOfInterest>();
+
+        SimulationContext _context;
+        MaterialLibrary _materials;
+        System.Random _random;
+        Transform _root;
+        Transform _poiRoot;
+        NavMeshSurface _surface;
+        DistrictLayout _layout;
+        int _buildingCount;
+
+        public int InitializationOrder => 0; // after navigation service and POI registry
+
+        public CityDistrictDefinition Definition
+        {
+            get => definition;
+            set => definition = value;
+        }
+
+        public DistrictLayout Layout => _layout;
+        public IReadOnlyList<PointOfInterest> PointsOfInterest => _pointsOfInterest;
+
+        public void Initialize(SimulationContext context)
+        {
+            _context = context;
+            context.RegisterService(this);
+            if (generateOnInitialize) Generate();
+        }
+
+        public void Shutdown() => _context = null;
+
+        // ---------------------------------------------------------------- generation entry point
+
+        public void Generate()
+        {
+            if (definition == null)
+            {
+                Debug.LogError("[NSWorld] CityDistrictGenerator has no CityDistrictDefinition assigned.");
+                return;
+            }
+
+            Clear();
+
+            _random = new System.Random(definition.seed);
+            _materials = new MaterialLibrary(definition);
+            _layout = new DistrictLayout
+            {
+                RoadWidth = definition.roadWidth,
+                SidewalkWidth = definition.sidewalkWidth
+            };
+
+            _root = PrimitiveFactory.Empty(transform, "District").transform;
+
+            Vector2 total = definition.TotalSize;
+            var bounds = new Bounds(transform.position,
+                new Vector3(total.x, definition.maxBuildingHeight * 2f, total.y));
+            _layout.Bounds = bounds;
+
+            BuildGround(total);
+            BuildRoads(total);
+            BuildIntersections();
+            BuildBlocks();
+            BuildStreetLighting();
+
+            BakeNavigation();
+
+            if (_context != null)
+            {
+                _context.World.DistrictBounds = bounds;
+                _context.World.SetFact(DistrictLayout.WorldStateKey, _layout);
+                _context.Events.Publish(
+                    new DistrictGeneratedEvent(bounds, _buildingCount, _pointsOfInterest.Count));
+            }
+
+            Debug.Log($"[NSWorld] District generated: {_buildingCount} buildings, " +
+                      $"{_pointsOfInterest.Count} points of interest, seed {definition.seed}.");
+        }
+
+        public void Clear()
+        {
+            _pointsOfInterest.Clear();
+            _buildingCount = 0;
+
+            for (int i = transform.childCount - 1; i >= 0; i--)
+            {
+                Transform child = transform.GetChild(i);
+                if (Application.isPlaying) Destroy(child.gameObject);
+                else DestroyImmediate(child.gameObject);
+            }
+            _root = null;
+            _surface = null;
+        }
+
+        // ------------------------------------------------------------------------------- geometry
+
+        void BuildGround(Vector2 total)
+        {
+            PrimitiveFactory.Slab(_root, "Ground", Vector2.zero, total * 1.6f, 0f, 2f,
+                _materials.Ground, walkable: false);
+        }
+
+        void BuildRoads(Vector2 total)
+        {
+            Transform roads = PrimitiveFactory.Empty(_root, "Roads").transform;
+            float w = definition.roadWidth;
+
+            for (int i = 0; i <= definition.blocksX; i++)
+            {
+                float x = RoadX(i);
+                // A 5 mm lift on one axis prevents coplanar z-fighting where the two grids overlap.
+                PrimitiveFactory.Slab(roads, $"Road_NS_{i}", new Vector2(x, 0f), new Vector2(w, total.y),
+                    RoadTopY + 0.005f, SlabThickness, _materials.Road, walkable: false);
+
+                _layout.Roads.Add(new RoadSegment(RoadAxis.NorthSouth,
+                    new Vector3(x, 0f, -total.y * 0.5f), new Vector3(x, 0f, total.y * 0.5f), w));
+
+                BuildLaneMarkings(roads, RoadAxis.NorthSouth, x, total.y);
+            }
+
+            for (int j = 0; j <= definition.blocksZ; j++)
+            {
+                float z = RoadZ(j);
+                PrimitiveFactory.Slab(roads, $"Road_EW_{j}", new Vector2(0f, z), new Vector2(total.x, w),
+                    RoadTopY, SlabThickness, _materials.Road, walkable: false);
+
+                _layout.Roads.Add(new RoadSegment(RoadAxis.EastWest,
+                    new Vector3(-total.x * 0.5f, 0f, z), new Vector3(total.x * 0.5f, 0f, z), w));
+
+                BuildLaneMarkings(roads, RoadAxis.EastWest, z, total.x);
+            }
+        }
+
+        /// <summary>Dashed centre line, skipped inside intersection squares.</summary>
+        void BuildLaneMarkings(Transform parent, RoadAxis axis, float lateral, float length)
+        {
+            const float dashLength = 2.6f;
+            const float dashGap = 3.4f;
+            float half = length * 0.5f;
+            float step = dashLength + dashGap;
+            var markings = PrimitiveFactory.Empty(parent, $"Markings_{axis}_{lateral:0.#}").transform;
+
+            for (float t = -half + step; t < half; t += step)
+            {
+                if (IsInsideIntersection(axis, t)) continue;
+
+                Vector2 center = axis == RoadAxis.NorthSouth
+                    ? new Vector2(lateral, t)
+                    : new Vector2(t, lateral);
+                Vector2 size = axis == RoadAxis.NorthSouth
+                    ? new Vector2(0.3f, dashLength)
+                    : new Vector2(dashLength, 0.3f);
+
+                PrimitiveFactory.Slab(markings, "Dash", center, size, RoadTopY + 0.02f, 0.05f,
+                    _materials.RoadMarking, walkable: false, collider: false);
+            }
+        }
+
+        bool IsInsideIntersection(RoadAxis axis, float along)
+        {
+            float half = definition.roadWidth * 0.5f + 1f;
+            if (axis == RoadAxis.NorthSouth)
+            {
+                for (int j = 0; j <= definition.blocksZ; j++)
+                    if (Mathf.Abs(along - RoadZ(j)) < half) return true;
+            }
+            else
+            {
+                for (int i = 0; i <= definition.blocksX; i++)
+                    if (Mathf.Abs(along - RoadX(i)) < half) return true;
+            }
+            return false;
+        }
+
+        void BuildIntersections()
+        {
+            Transform parent = PrimitiveFactory.Empty(_root, "Intersections").transform;
+            float w = definition.roadWidth;
+            float cw = definition.crosswalkWidth;
+            // Crossings overlap the pavement by a metre at each end so the baked NavMesh is
+            // continuous from kerb to kerb.
+            float span = w + 2f;
+
+            for (int i = 0; i <= definition.blocksX; i++)
+            for (int j = 0; j <= definition.blocksZ; j++)
+            {
+                float x = RoadX(i);
+                float z = RoadZ(j);
+                // Kept at the origin so its children can be positioned in district-space directly.
+                Transform node = PrimitiveFactory.Empty(parent, $"Intersection_{i}_{j}").transform;
+
+                float offset = w * 0.5f + cw * 0.5f;
+
+                if (j < definition.blocksZ)
+                    Crosswalk(node, "Cross_N", new Vector2(x, z + offset), new Vector2(span, cw));
+                if (j > 0)
+                    Crosswalk(node, "Cross_S", new Vector2(x, z - offset), new Vector2(span, cw));
+                if (i < definition.blocksX)
+                    Crosswalk(node, "Cross_E", new Vector2(x + offset, z), new Vector2(cw, span));
+                if (i > 0)
+                    Crosswalk(node, "Cross_W", new Vector2(x - offset, z), new Vector2(cw, span));
+
+                TrafficSignalController controller = definition.generateTrafficSignals
+                    ? BuildTrafficSignals(node, new Vector3(x, 0f, z), i * 3 + j)
+                    : null;
+
+                _layout.Intersections.Add(new IntersectionNode(new Vector3(x, 0f, z), w, controller));
+            }
+        }
+
+        void Crosswalk(Transform parent, string name, Vector2 center, Vector2 size)
+        {
+            // The walkable strip itself, then decorative stripes on top of it.
+            PrimitiveFactory.Slab(parent, name, center, size, CrosswalkTopY, 0.12f,
+                _materials.Road, walkable: true, collider: false);
+
+            bool alongX = size.x > size.y;
+            float stripeSpacing = 0.9f;
+            float length = alongX ? size.x : size.y;
+            int stripes = Mathf.Max(2, Mathf.FloorToInt(length / stripeSpacing));
+
+            for (int s = 0; s < stripes; s++)
+            {
+                float t = -length * 0.5f + stripeSpacing * (s + 0.5f);
+                if (Mathf.Abs(t) > length * 0.5f) continue;
+
+                Vector2 stripeCenter = alongX
+                    ? new Vector2(center.x + t, center.y)
+                    : new Vector2(center.x, center.y + t);
+                Vector2 stripeSize = alongX
+                    ? new Vector2(0.45f, size.y * 0.86f)
+                    : new Vector2(size.x * 0.86f, 0.45f);
+
+                PrimitiveFactory.Slab(parent, "Stripe", stripeCenter, stripeSize,
+                    CrosswalkTopY + 0.015f, 0.05f, _materials.Crosswalk, walkable: true, collider: false);
+            }
+        }
+
+        TrafficSignalController BuildTrafficSignals(Transform parent, Vector3 center, int index)
+        {
+            var controllerGo = PrimitiveFactory.Empty(parent, "SignalController");
+            var controller = controllerGo.AddComponent<TrafficSignalController>();
+            // Neighbouring intersections are offset so the district does not blink in unison.
+            controller.SetPhaseOffset(index * 4.5f);
+
+            float corner = definition.roadWidth * 0.5f + 1.3f;
+            controller.RegisterSignal(BuildSignalPost(controllerGo.transform,
+                center + new Vector3(corner, 0f, corner), SignalApproach.NorthSouth));
+            controller.RegisterSignal(BuildSignalPost(controllerGo.transform,
+                center + new Vector3(-corner, 0f, -corner), SignalApproach.EastWest));
+
+            return controller;
+        }
+
+        TrafficSignal BuildSignalPost(Transform parent, Vector3 basePosition, SignalApproach approach)
+        {
+            var post = PrimitiveFactory.Empty(parent, $"Signal_{approach}", basePosition);
+            const float postHeight = 3.6f;
+
+            PrimitiveFactory.Cylinder(post.transform, "Pole",
+                new Vector3(0f, postHeight * 0.5f, 0f), 0.08f, postHeight, _materials.Metal, false);
+
+            var housingCenter = new Vector3(0f, postHeight + 0.45f, 0f);
+            PrimitiveFactory.Box(post.transform, "Housing", housingCenter,
+                new Vector3(0.34f, 1.05f, 0.28f), _materials.SignalLamp, false, collider: false);
+
+            Renderer red = Lamp(post.transform, "Red", housingCenter + new Vector3(0f, 0.33f, 0.16f));
+            Renderer amber = Lamp(post.transform, "Amber", housingCenter + new Vector3(0f, 0f, 0.16f));
+            Renderer green = Lamp(post.transform, "Green", housingCenter + new Vector3(0f, -0.33f, 0.16f));
+
+            var signal = post.AddComponent<TrafficSignal>();
+            signal.Configure(approach, red, amber, green);
+            return signal;
+        }
+
+        Renderer Lamp(Transform parent, string name, Vector3 localCenter)
+        {
+            GameObject lamp = PrimitiveFactory.Box(parent, name, localCenter,
+                new Vector3(0.18f, 0.18f, 0.06f),
+                _materials.Create($"Lamp_{name}", Color.black, 0.2f, 0.7f, Color.black),
+                false, collider: false);
+            return lamp.GetComponent<Renderer>();
+        }
+
+        // --------------------------------------------------------------------------------- blocks
+
+        void BuildBlocks()
+        {
+            Transform parent = PrimitiveFactory.Empty(_root, "Blocks").transform;
+            _poiRoot = PrimitiveFactory.Empty(_root, "PointsOfInterest").transform;
+
+            int blockCount = definition.blocksX * definition.blocksZ;
+            int forcedParkIndex = definition.guaranteePark && blockCount >= 4
+                ? _random.Next(blockCount)
+                : -1;
+
+            for (int bx = 0; bx < definition.blocksX; bx++)
+            for (int bz = 0; bz < definition.blocksZ; bz++)
+            {
+                int index = bx * definition.blocksZ + bz;
+                var center = new Vector3(BlockCenterX(bx), 0f, BlockCenterZ(bz));
+                _layout.BlockCenters.Add(center);
+
+                BlockKind kind = index == forcedParkIndex ? BlockKind.Park : RollBlockKind();
+                Transform block = PrimitiveFactory.Empty(parent, $"Block_{bx}_{bz}_{kind}", center).transform;
+
+                BuildBlockBase(block, kind);
+
+                switch (kind)
+                {
+                    case BlockKind.Park: BuildPark(block, center); break;
+                    case BlockKind.Plaza: BuildPlaza(block, center); break;
+                    default: BuildBuildings(block, center, kind); break;
+                }
+            }
+        }
+
+        BlockKind RollBlockKind()
+        {
+            double roll = _random.NextDouble();
+            if (roll < definition.parkChance) return BlockKind.Park;
+            if (roll < definition.parkChance + definition.plazaChance) return BlockKind.Plaza;
+            return roll < 0.62 ? BlockKind.Residential
+                : roll < 0.86 ? BlockKind.Commercial
+                : BlockKind.Mixed;
+        }
+
+        void BuildBlockBase(Transform block, BlockKind kind)
+        {
+            float size = definition.blockSize;
+            PrimitiveFactory.Slab(block, "Pavement", Vector2.zero, new Vector2(size, size),
+                PavementTopY, SlabThickness, _materials.Sidewalk, walkable: true);
+
+            float inner = size - definition.sidewalkWidth * 2f;
+            Material innerMaterial = kind == BlockKind.Park ? _materials.Grass : _materials.Courtyard;
+            PrimitiveFactory.Slab(block, "Interior", Vector2.zero, new Vector2(inner, inner),
+                CourtyardTopY, 0.3f, innerMaterial, walkable: true, collider: false);
+        }
+
+        void BuildBuildings(Transform block, Vector3 blockCenter, BlockKind kind)
+        {
+            float inner = definition.blockSize - definition.sidewalkWidth * 2f;
+            int lots = definition.lotsPerBlockSide;
+            float lotSize = inner / lots;
+
+            for (int lx = 0; lx < lots; lx++)
+            for (int lz = 0; lz < lots; lz++)
+            {
+                float localX = -inner * 0.5f + lotSize * (lx + 0.5f);
+                float localZ = -inner * 0.5f + lotSize * (lz + 0.5f);
+                float footprint = lotSize * (1f - definition.lotMargin);
+
+                float height = Mathf.Lerp(definition.minBuildingHeight, definition.maxBuildingHeight,
+                    (float)_random.NextDouble());
+                if (_random.NextDouble() < definition.landmarkChance)
+                    height *= definition.landmarkHeightMultiplier;
+
+                var localCenter = new Vector3(localX, 0f, localZ);
+                BuildTower(block, localCenter, footprint, height, _random.Next());
+                _buildingCount++;
+
+                Vector3 entrance = EntrancePosition(blockCenter, localCenter);
+                CreatePoiForBuilding(kind, blockCenter + localCenter, entrance, lx, lz);
+            }
+        }
+
+        /// <summary>
+        /// Pushes the entrance out to the pavement ring on whichever side of the block the lot
+        /// faces, so agents walk to a door that is actually reachable rather than into a wall.
+        /// </summary>
+        Vector3 EntrancePosition(Vector3 blockCenter, Vector3 localCenter)
+        {
+            float ringOffset = definition.blockSize * 0.5f - definition.sidewalkWidth * 0.5f;
+            Vector3 local = Mathf.Abs(localCenter.x) >= Mathf.Abs(localCenter.z)
+                ? new Vector3(Mathf.Sign(localCenter.x) * ringOffset, 0f, localCenter.z)
+                : new Vector3(localCenter.x, 0f, Mathf.Sign(localCenter.z) * ringOffset);
+
+            return blockCenter + local + Vector3.up * PavementTopY;
+        }
+
+        void BuildTower(Transform block, Vector3 localCenter, float footprint, float height, int variant)
+        {
+            var tower = PrimitiveFactory.Empty(block, $"Building_{variant % 1000}", localCenter).transform;
+            Material facade = _materials.FacadeVariant(variant);
+
+            const float podiumHeight = 5f;
+            float baseY = CourtyardTopY;
+
+            PrimitiveFactory.Box(tower, "Podium",
+                new Vector3(0f, baseY + podiumHeight * 0.5f, 0f),
+                new Vector3(footprint, podiumHeight, footprint), facade, walkable: false);
+
+            float remaining = Mathf.Max(4f, height - podiumHeight);
+            float shaftWidth = footprint * 0.88f;
+            float shaftY = baseY + podiumHeight;
+
+            bool setback = _random.NextDouble() < definition.setbackChance && remaining > 18f;
+            float lowerHeight = setback ? remaining * 0.62f : remaining;
+
+            PrimitiveFactory.Box(tower, "Shaft",
+                new Vector3(0f, shaftY + lowerHeight * 0.5f, 0f),
+                new Vector3(shaftWidth, lowerHeight, shaftWidth), _materials.Glass, walkable: false);
+
+            BuildWindowBands(tower, shaftY, lowerHeight, shaftWidth);
+            BuildCornerFins(tower, shaftY, lowerHeight, shaftWidth, facade);
+
+            float topY = shaftY + lowerHeight;
+            if (setback)
+            {
+                float upperHeight = remaining - lowerHeight;
+                float upperWidth = shaftWidth * 0.68f;
+                PrimitiveFactory.Box(tower, "Setback",
+                    new Vector3(0f, topY + upperHeight * 0.5f, 0f),
+                    new Vector3(upperWidth, upperHeight, upperWidth), _materials.Glass, walkable: false);
+                BuildWindowBands(tower, topY, upperHeight, upperWidth);
+                topY += upperHeight;
+            }
+
+            PrimitiveFactory.Box(tower, "Roof", new Vector3(0f, topY + 0.35f, 0f),
+                new Vector3(footprint * 0.92f, 0.7f, footprint * 0.92f), _materials.Metal,
+                walkable: false, collider: false);
+
+            if (height > definition.maxBuildingHeight * 0.9f)
+            {
+                PrimitiveFactory.Cylinder(tower, "Mast", new Vector3(0f, topY + 4f, 0f), 0.12f, 8f,
+                    _materials.Metal, false);
+                PrimitiveFactory.Sphere(tower, "Beacon", new Vector3(0f, topY + 8f, 0f), 0.35f,
+                    _materials.Create("Beacon", new Color(0.9f, 0.1f, 0.12f), 0f, 0.6f,
+                        new Color(1f, 0.12f, 0.15f) * 4f));
+            }
+        }
+
+        void BuildWindowBands(Transform tower, float fromY, float height, float width)
+        {
+            float bandSpacing = definition.floorHeight * 2f;
+            var bands = PrimitiveFactory.Empty(tower, "WindowBands").transform;
+
+            for (float y = fromY + bandSpacing; y < fromY + height - 1f; y += bandSpacing)
+            {
+                PrimitiveFactory.Box(bands, "Band", new Vector3(0f, y, 0f),
+                    new Vector3(width * 1.008f, 0.55f, width * 1.008f),
+                    _materials.WindowGlow, walkable: false, collider: false);
+            }
+        }
+
+        void BuildCornerFins(Transform tower, float fromY, float height, float width, Material material)
+        {
+            var fins = PrimitiveFactory.Empty(tower, "Fins").transform;
+            float half = width * 0.5f;
+            float[] signs = { -1f, 1f };
+
+            foreach (float sx in signs)
+            foreach (float sz in signs)
+            {
+                PrimitiveFactory.Box(fins, "Fin",
+                    new Vector3(sx * half, fromY + height * 0.5f, sz * half),
+                    new Vector3(0.42f, height, 0.42f), material, walkable: false, collider: false);
+            }
+        }
+
+        void BuildPark(Transform block, Vector3 blockCenter)
+        {
+            float inner = definition.blockSize - definition.sidewalkWidth * 2f;
+
+            // A cross of paths so the park reads as designed space and gives clean NavMesh routes.
+            PrimitiveFactory.Slab(block, "PathNS", Vector2.zero, new Vector2(3.2f, inner),
+                CourtyardTopY + 0.02f, 0.2f, _materials.Sidewalk, walkable: true, collider: false);
+            PrimitiveFactory.Slab(block, "PathEW", Vector2.zero, new Vector2(inner, 3.2f),
+                CourtyardTopY + 0.02f, 0.2f, _materials.Sidewalk, walkable: true, collider: false);
+
+            if (definition.generateTrees)
+            {
+                var trees = PrimitiveFactory.Empty(block, "Trees").transform;
+                int perSide = Mathf.Max(2, Mathf.FloorToInt(inner / 11f));
+                float step = inner / perSide;
+
+                for (int tx = 0; tx < perSide; tx++)
+                for (int tz = 0; tz < perSide; tz++)
+                {
+                    float x = -inner * 0.5f + step * (tx + 0.5f) + Jitter(1.6f);
+                    float z = -inner * 0.5f + step * (tz + 0.5f) + Jitter(1.6f);
+                    if (Mathf.Abs(x) < 3f || Mathf.Abs(z) < 3f) continue; // keep the paths clear
+                    BuildTree(trees, new Vector3(x, CourtyardTopY, z));
+                }
+            }
+
+            BuildBenches(block, inner);
+
+            CreatePoi("Park", PoiType.Park, blockCenter, blockCenter + Vector3.up * PavementTopY, 20,
+                0f, 0f, new[]
+                {
+                    new NeedAffordance { need = NeedType.Recreation, restorePerHour = 0.55f },
+                    new NeedAffordance { need = NeedType.Social, restorePerHour = 0.3f }
+                });
+        }
+
+        void BuildTree(Transform parent, Vector3 localBase)
+        {
+            float height = 4.5f + (float)_random.NextDouble() * 3.5f;
+            float canopyRadius = 1.6f + (float)_random.NextDouble() * 1.1f;
+
+            PrimitiveFactory.Cylinder(parent, "Trunk",
+                localBase + new Vector3(0f, height * 0.5f, 0f), 0.22f, height,
+                _materials.TreeTrunk, walkable: false, collider: true);
+            PrimitiveFactory.Sphere(parent, "Canopy",
+                localBase + new Vector3(0f, height + canopyRadius * 0.55f, 0f), canopyRadius,
+                _materials.Foliage);
+            PrimitiveFactory.Sphere(parent, "CanopyUpper",
+                localBase + new Vector3(Jitter(0.5f), height + canopyRadius * 1.35f, Jitter(0.5f)),
+                canopyRadius * 0.72f, _materials.Foliage);
+        }
+
+        void BuildPlaza(Transform block, Vector3 blockCenter)
+        {
+            float inner = definition.blockSize - definition.sidewalkWidth * 2f;
+
+            PrimitiveFactory.Slab(block, "PlazaDeck", Vector2.zero, new Vector2(inner * 0.9f, inner * 0.9f),
+                CourtyardTopY + 0.03f, 0.25f, _materials.Sidewalk, walkable: true, collider: false);
+
+            // Centrepiece: a lit monolith. Cheap, and it gives the district a landmark to orient by.
+            PrimitiveFactory.Box(block, "Monolith", new Vector3(0f, CourtyardTopY + 5f, 0f),
+                new Vector3(2.2f, 10f, 2.2f), _materials.Metal, walkable: false);
+            PrimitiveFactory.Box(block, "MonolithGlow", new Vector3(0f, CourtyardTopY + 5f, 0f),
+                new Vector3(2.32f, 6.5f, 0.6f),
+                _materials.Create("PlazaGlow", new Color(0.2f, 0.7f, 1f), 0.2f, 0.9f,
+                    new Color(0.25f, 0.75f, 1f) * 3.5f), walkable: false, collider: false);
+
+            BuildBenches(block, inner);
+
+            CreatePoi("Plaza", PoiType.Plaza, blockCenter, blockCenter + Vector3.up * PavementTopY, 30,
+                0f, 0f, new[]
+                {
+                    new NeedAffordance { need = NeedType.Social, restorePerHour = 0.5f },
+                    new NeedAffordance { need = NeedType.Recreation, restorePerHour = 0.35f }
+                });
+        }
+
+        void BuildBenches(Transform block, float inner)
+        {
+            var benches = PrimitiveFactory.Empty(block, "Benches").transform;
+            float offset = inner * 0.3f;
+            Vector3[] positions =
+            {
+                new Vector3(offset, 0f, 0f), new Vector3(-offset, 0f, 0f),
+                new Vector3(0f, 0f, offset), new Vector3(0f, 0f, -offset)
+            };
+
+            for (int i = 0; i < positions.Length; i++)
+            {
+                bool alongX = i < 2;
+                Vector3 size = alongX ? new Vector3(0.6f, 0.12f, 2.2f) : new Vector3(2.2f, 0.12f, 0.6f);
+                PrimitiveFactory.Box(benches, "Bench",
+                    positions[i] + new Vector3(0f, CourtyardTopY + 0.45f, 0f), size,
+                    _materials.Metal, walkable: false, collider: false);
+            }
+        }
+
+        // ----------------------------------------------------------------------- street furniture
+
+        void BuildStreetLighting()
+        {
+            Transform parent = PrimitiveFactory.Empty(_root, "StreetLights").transform;
+            float ring = definition.blockSize * 0.5f - definition.sidewalkWidth * 0.4f;
+
+            for (int bx = 0; bx < definition.blocksX; bx++)
+            for (int bz = 0; bz < definition.blocksZ; bz++)
+            {
+                var center = new Vector3(BlockCenterX(bx), 0f, BlockCenterZ(bz));
+                int perEdge = Mathf.Max(2,
+                    Mathf.FloorToInt(definition.blockSize / definition.streetLightSpacing));
+                float step = definition.blockSize / perEdge;
+
+                for (int i = 0; i < perEdge; i++)
+                {
+                    float t = -definition.blockSize * 0.5f + step * (i + 0.5f);
+                    BuildStreetLight(parent, center + new Vector3(t, 0f, ring), 0f);
+                    BuildStreetLight(parent, center + new Vector3(t, 0f, -ring), 180f);
+                    BuildStreetLight(parent, center + new Vector3(ring, 0f, t), 90f);
+                    BuildStreetLight(parent, center + new Vector3(-ring, 0f, t), 270f);
+                }
+            }
+        }
+
+        void BuildStreetLight(Transform parent, Vector3 position, float yaw)
+        {
+            if (definition.streetLightPrefab != null)
+            {
+                GameObject instance = Instantiate(definition.streetLightPrefab, position,
+                    Quaternion.Euler(0f, yaw, 0f), parent);
+                _layout.SidewalkWaypoints.Add(position);
+                if (instance.GetComponent<StreetLight>() == null) instance.AddComponent<StreetLight>();
+                return;
+            }
+
+            var root = PrimitiveFactory.Empty(parent, "StreetLight",
+                position + Vector3.up * PavementTopY);
+            root.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+
+            float height = definition.streetLightHeight;
+            PrimitiveFactory.Cylinder(root.transform, "Pole", new Vector3(0f, height * 0.5f, 0f),
+                0.1f, height, _materials.Metal, walkable: false, collider: true);
+            PrimitiveFactory.Box(root.transform, "Arm", new Vector3(0f, height, 0.75f),
+                new Vector3(0.14f, 0.14f, 1.6f), _materials.Metal, walkable: false, collider: false);
+
+            GameObject head = PrimitiveFactory.Box(root.transform, "Head",
+                new Vector3(0f, height - 0.14f, 1.5f), new Vector3(0.5f, 0.16f, 1.1f),
+                _materials.LampHousing, walkable: false, collider: false);
+
+            var lightGo = PrimitiveFactory.Empty(root.transform, "Lamp",
+                new Vector3(0f, height - 0.35f, 1.5f));
+            Light light = lightGo.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.range = definition.streetLightRange;
+            light.intensity = definition.streetLightIntensity;
+            light.color = definition.streetLightColor;
+            // Shadow-casting street lights are the fastest way to destroy the frame budget in a
+            // district this dense; the ambient occlusion pass carries the grounding instead.
+            light.shadows = LightShadows.None;
+
+            var streetLight = root.AddComponent<StreetLight>();
+            streetLight.Configure(light, head.GetComponent<Renderer>());
+
+            _layout.SidewalkWaypoints.Add(position + Vector3.up * PavementTopY);
+        }
+
+        // -------------------------------------------------------------------- points of interest
+
+        void CreatePoiForBuilding(BlockKind kind, Vector3 buildingCenter, Vector3 entrance, int lx, int lz)
+        {
+            bool commercial = kind == BlockKind.Commercial ||
+                              (kind == BlockKind.Mixed && (lx + lz) % 2 == 0);
+
+            if (commercial)
+            {
+                bool shop = _random.NextDouble() < 0.45;
+                if (shop)
+                {
+                    CreatePoi($"Shop {_pointsOfInterest.Count}", PoiType.Shop, buildingCenter, entrance,
+                        12, 7f, 22f, new[]
+                        {
+                            new NeedAffordance { need = NeedType.Hunger, restorePerHour = 1.6f },
+                            new NeedAffordance { need = NeedType.Social, restorePerHour = 0.2f }
+                        });
+                }
+                else
+                {
+                    CreatePoi($"Office {_pointsOfInterest.Count}", PoiType.Workplace, buildingCenter,
+                        entrance, 24, 6f, 21f, new[]
+                        {
+                            new NeedAffordance { need = NeedType.Income, restorePerHour = 0.5f },
+                            new NeedAffordance { need = NeedType.Social, restorePerHour = 0.1f }
+                        });
+                }
+            }
+            else
+            {
+                CreatePoi($"Residence {_pointsOfInterest.Count}", PoiType.Residence, buildingCenter,
+                    entrance, 6, 0f, 0f, new[]
+                    {
+                        new NeedAffordance { need = NeedType.Energy, restorePerHour = 0.34f },
+                        new NeedAffordance { need = NeedType.Hunger, restorePerHour = 0.6f }
+                    });
+            }
+        }
+
+        PointOfInterest CreatePoi(string name, PoiType type, Vector3 position, Vector3 entrance,
+            int capacity, float opensAt, float closesAt, NeedAffordance[] affordances)
+        {
+            var go = new GameObject($"POI_{name}");
+            go.transform.SetParent(_poiRoot, false);
+            go.transform.position = position;
+
+            var poi = go.AddComponent<PointOfInterest>();
+            poi.Configure(name, type, entrance, capacity, opensAt, closesAt, affordances);
+            poi.Register(_context);
+
+            _pointsOfInterest.Add(poi);
+            return poi;
+        }
+
+        // ----------------------------------------------------------------------------- navigation
+
+        void BakeNavigation()
+        {
+            _surface = _root.gameObject.GetComponent<NavMeshSurface>();
+            if (_surface == null) _surface = _root.gameObject.AddComponent<NavMeshSurface>();
+
+            _surface.collectObjects = CollectObjects.Children;
+            _surface.useGeometry = NavMeshCollectGeometry.RenderMeshes;
+            _surface.defaultArea = 0;      // Walkable
+            _surface.overrideVoxelSize = true;
+            _surface.voxelSize = definition.navMeshVoxelSize;
+            _surface.overrideTileSize = true;
+            _surface.tileSize = 128;
+
+            if (_context != null && _context.TryGetService(out NavMeshNavigationService navigation))
+            {
+                navigation.RegisterSurface(_surface);
+                navigation.Rebuild();
+            }
+            else
+            {
+                _surface.BuildNavMesh();
+            }
+        }
+
+        // ---------------------------------------------------------------------------------- utils
+
+        float Jitter(float amount) => ((float)_random.NextDouble() * 2f - 1f) * amount;
+
+        float RoadX(int i) =>
+            -definition.TotalSize.x * 0.5f + definition.roadWidth * 0.5f +
+            i * (definition.blockSize + definition.roadWidth);
+
+        float RoadZ(int j) =>
+            -definition.TotalSize.y * 0.5f + definition.roadWidth * 0.5f +
+            j * (definition.blockSize + definition.roadWidth);
+
+        float BlockCenterX(int x) =>
+            -definition.TotalSize.x * 0.5f + definition.roadWidth + definition.blockSize * 0.5f +
+            x * (definition.blockSize + definition.roadWidth);
+
+        float BlockCenterZ(int z) =>
+            -definition.TotalSize.y * 0.5f + definition.roadWidth + definition.blockSize * 0.5f +
+            z * (definition.blockSize + definition.roadWidth);
+    }
+}
