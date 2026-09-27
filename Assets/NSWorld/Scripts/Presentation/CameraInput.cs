@@ -19,6 +19,8 @@ namespace NSWorld.Presentation
         public bool Focus;        // F
         public bool Select;       // left click
         public bool TogglePause;  // Space
+        public bool ToggleWalk;   // V
+        public bool ReleaseCursor; // Esc
         public float TimeScaleStep;  // [ and ]
         public Vector2 PointerPosition;
     }
@@ -50,6 +52,8 @@ namespace NSWorld.Presentation
                 state.CycleMode = keyboard.tabKey.wasPressedThisFrame;
                 state.Focus = keyboard.fKey.wasPressedThisFrame;
                 state.TogglePause = keyboard.spaceKey.wasPressedThisFrame;
+                state.ToggleWalk = keyboard.vKey.wasPressedThisFrame;
+                state.ReleaseCursor = keyboard.escapeKey.wasPressedThisFrame;
                 state.TimeScaleStep =
                     (keyboard.rightBracketKey.wasPressedThisFrame ? 1f : 0f) -
                     (keyboard.leftBracketKey.wasPressedThisFrame ? 1f : 0f);
@@ -71,6 +75,8 @@ namespace NSWorld.Presentation
             state.CycleMode = Input.GetKeyDown(KeyCode.Tab);
             state.Focus = Input.GetKeyDown(KeyCode.F);
             state.TogglePause = Input.GetKeyDown(KeyCode.Space);
+            state.ToggleWalk = Input.GetKeyDown(KeyCode.V);
+            state.ReleaseCursor = Input.GetKeyDown(KeyCode.Escape);
             state.TimeScaleStep =
                 (Input.GetKeyDown(KeyCode.RightBracket) ? 1f : 0f) -
                 (Input.GetKeyDown(KeyCode.LeftBracket) ? 1f : 0f);
@@ -82,6 +88,11 @@ namespace NSWorld.Presentation
             state.Select = Input.GetMouseButtonDown(0);
             state.PointerPosition = Input.mousePosition;
 #endif
+            // With the cursor locked (walk mode) the pointer is the crosshair, not wherever the
+            // hidden mouse last was.
+            if (Cursor.lockState == CursorLockMode.Locked)
+                state.PointerPosition = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+
             return state;
         }
     }

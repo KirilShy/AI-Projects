@@ -199,10 +199,37 @@ namespace NSWorld.Presentation
 
         void DrawHelp()
         {
-            var rect = new Rect(12f, Screen.height - 46f, 620f, 34f);
+            bool walking = _rig != null && _rig.Mode == CameraMode.Walk;
+            var rect = new Rect(12f, Screen.height - 46f, 860f, 34f);
+
+            if (!walking)
+            {
+                GUI.Label(rect,
+                    "WASD move · RMB look · MMB pan · wheel zoom · Tab camera mode · F follow · " +
+                    "V walk · Space pause · [ ] time scale", _label);
+                return;
+            }
+
             GUI.Label(rect,
-                "WASD move · RMB look · MMB pan · wheel zoom · Tab camera mode · F follow · " +
-                "Space pause · [ ] time scale", _label);
+                "WASD walk · Shift run · mouse look · click a person to inspect · Esc free cursor · " +
+                "V stop walking · Space pause · [ ] time scale", _label);
+
+            if (Cursor.lockState == CursorLockMode.Locked) DrawCrosshair();
+            else
+                GUI.Label(new Rect(Screen.width * 0.5f - 90f, Screen.height * 0.5f - 10f, 180f, 20f),
+                    "Click to look around", _label);
+        }
+
+        static void DrawCrosshair()
+        {
+            const float size = 6f;
+            float cx = Screen.width * 0.5f;
+            float cy = Screen.height * 0.5f;
+            Color previous = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, 0.8f);
+            GUI.DrawTexture(new Rect(cx - size, cy - 1f, size * 2f, 2f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(cx - 1f, cy - size, 2f, size * 2f), Texture2D.whiteTexture);
+            GUI.color = previous;
         }
     }
 }

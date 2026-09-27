@@ -1,6 +1,7 @@
 using NSWorld.Agents;
 using NSWorld.Core;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace NSWorld.Presentation
 {
@@ -8,16 +9,18 @@ namespace NSWorld.Presentation
     {
         Orbit = 0,
         FreeFly = 1,
-        Follow = 2
+        Follow = 2,
+        Walk = 3
     }
 
     /// <summary>
-    /// The operator's camera: orbit the district, fly through it, or ride along with a single agent.
+    /// The operator's camera: orbit the district, fly through it, ride along with a single agent, or
+    /// walk its streets in first person.
     ///
-    /// Three modes because the three questions differ — "what does the district look like",
-    /// "what is happening on that street", and "what is that one agent doing". Follow mode in
-    /// particular is how you debug an agent's behaviour, so it is a feature of the simulation tool
-    /// rather than a nicety.
+    /// Four modes because the questions differ — "what does the district look like", "what is
+    /// happening on that street", "what is that one agent doing", and "what is it like to be down
+    /// there among them". Follow mode in particular is how you debug an agent's behaviour, so it is a
+    /// feature of the simulation tool rather than a nicety.
     /// </summary>
     [AddComponentMenu("NS World/Presentation/Simulation Camera Rig")]
     [RequireComponent(typeof(Camera))]
@@ -45,12 +48,19 @@ namespace NSWorld.Presentation
         [SerializeField] Vector3 followOffset = new Vector3(0f, 3.2f, -5.5f);
         [SerializeField] float followLerp = 6f;
 
+        [Header("Walk")]
+        [SerializeField] float walkSpeed = 3.2f;
+        [SerializeField] float runSpeed = 7f;
+        [Tooltip("How far from the view centre to look for a pavement to stand on.")]
+        [SerializeField] float walkSpawnSearchRadius = 40f;
+
         SimulationContext _context;
         Camera _camera;
         Vector3 _targetPosition;
         Quaternion _targetRotation;
         float _flyYaw;
         float _flyPitch;
+        WalkerBody _walker;
 
         public int InitializationOrder => 200; // last: it frames whatever the world turned out to be
 
@@ -70,7 +80,11 @@ namespace NSWorld.Presentation
             ApplyOrbit(instant: true);
         }
 
-        public void Shutdown() => _context = null;
+        public void Shutdown()
+        {
+            ReleaseCursor();
+            _context = null;
+        }
 
         void Awake()
         {
@@ -87,7 +101,16 @@ namespace NSWorld.Presentation
             CameraInputState input = CameraInput.Read();
 
             if (input.CycleMode) CycleMode();
+            if (input.ToggleWalk) ToggleWalk();
             HandleSimulationHotkeys(input);
+
+            if (mode == CameraMode.Walk)
+            {
+                // No smoothing: in first person any lag between mouse and view reads as sickness.
+                UpdateWalk(input);
+                transform.SetPositionAndRotation(_targetPosition, _targetRotation);
+                return;
+            }
 
             switch (mode)
             {
@@ -201,8 +224,91 @@ namespace NSWorld.Presentation
                 (FollowTarget.Position + Vector3.up * 1.2f) - _targetPosition, Vector3.up);
         }
 
+        void UpdateWalk(CameraInputState input)
+        {
+            if (input.ReleaseCursor) ReleaseCursor();
+            else if (input.Select && Cursor.lockState != CursorLockMode.Locked) LockCursor();
+
+            if (Cursor.lockState == CursorLockMode.Locked)
+            {
+                _flyYaw += input.Look.x * lookSensitivity;
+                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * lookSensitivity, -85f, 85f);
+            }
+
+            float speed = input.Boost ? runSpeed : walkSpeed;
+            _walker.Move(input.Move, _flyYaw, speed, Time.unscaledDeltaTime);
+
+            _targetPosition = _walker.EyePosition;
+            _targetRotation = Quaternion.Euler(_flyPitch, _flyYaw, 0f);
+        }
+
+        public void ToggleWalk()
+        {
+            if (mode == CameraMode.Walk)
+            {
+                ExitWalk();
+                return;
+            }
+
+            if (_walker == null) _walker = WalkerBody.Create();
+            _walker.gameObject.SetActive(true);
+            _walker.PlaceAt(FindWalkSpawn());
+
+            _flyYaw = transform.eulerAngles.y;
+            _flyPitch = 0f;
+            mode = CameraMode.Walk;
+            LockCursor();
+        }
+
+        void ExitWalk()
+        {
+            ReleaseCursor();
+            _walker.gameObject.SetActive(false);
+
+            // Surface above wherever the walk ended, rather than snapping back to the old view.
+            focusPoint = _walker.transform.position;
+            orbitDistance = Mathf.Clamp(35f, minDistance, maxDistance);
+            orbitYaw = _flyYaw;
+            mode = CameraMode.Orbit;
+        }
+
+        /// <summary>
+        /// The nearest walkable point to what the camera is looking at. Sampling the NavMesh rather
+        /// than raycasting puts the walker on a pavement or plaza, never inside a building or on a
+        /// road — the same ground rules the citizens live by.
+        /// </summary>
+        Vector3 FindWalkSpawn()
+        {
+            Vector3 around = mode == CameraMode.Orbit
+                ? focusPoint
+                : _camera.transform.position + _camera.transform.forward * 20f;
+            around.y = 0f;
+
+            return NavMesh.SamplePosition(around, out NavMeshHit hit, walkSpawnSearchRadius, NavMesh.AllAreas)
+                ? hit.position
+                : around + Vector3.up * 2f;
+        }
+
+        static void LockCursor()
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
+        static void ReleaseCursor()
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
         public void CycleMode()
         {
+            if (mode == CameraMode.Walk)
+            {
+                ExitWalk();
+                return;
+            }
+
             mode = mode switch
             {
                 CameraMode.Orbit => CameraMode.FreeFly,
@@ -221,12 +327,14 @@ namespace NSWorld.Presentation
         {
             FollowTarget = agent;
             if (agent == null) return;
+            if (mode == CameraMode.Walk) ExitWalk();
             mode = CameraMode.Follow;
             _flyYaw = transform.eulerAngles.y;
         }
 
         public void FocusOn(Vector3 point)
         {
+            if (mode == CameraMode.Walk) ExitWalk();
             focusPoint = new Vector3(point.x, point.y, point.z);
             mode = CameraMode.Orbit;
             orbitDistance = Mathf.Clamp(orbitDistance, minDistance, 60f);
