@@ -33,12 +33,16 @@ namespace NSWorld.EditorTools
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
             EnsureFolders();
+            RenderPipelineSetup.EnsureUniversalPipeline(SettingsFolder);
+
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            // Load the config assets only after NewScene: opening a scene unloads unused assets, and
+            // a SerializedProperty handed an unloaded asset silently stores a null reference.
             SimulationSettings settings = CreateOrLoad<SimulationSettings>("SimulationSettings");
             CityDistrictDefinition district = CreateOrLoad<CityDistrictDefinition>("CityDistrict_01");
             AgentDefinition citizen = CreateOrLoad<AgentDefinition>("Agent_Citizen");
             DailySchedule schedule = CreateOrLoad<DailySchedule>("Schedule_OfficeWorker");
-
-            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             BuildEnvironment(out Light sun);
             GameObject simulation = BuildSimulation(settings, district, citizen, schedule, sun);
@@ -192,6 +196,9 @@ namespace NSWorld.EditorTools
             }
             property.objectReferenceValue = value as Object;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            if (value != null && property.objectReferenceValue == null)
+                Debug.LogError($"[NSWorld] Assigning '{fieldName}' on {target.GetType().Name} stored null.");
         }
     }
 }

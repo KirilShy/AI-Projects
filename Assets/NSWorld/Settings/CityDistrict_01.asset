@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e8738c8d20096834a99a00ca19be7692, type: 3}
+  m_Name: CityDistrict_01
+  m_EditorClassIdentifier: NSWorld.World::NSWorld.World.Generation.CityDistrictDefinition
+  seed: 20260801
+  blocksX: 2
+  blocksZ: 2
+  blockSize: 62
+  roadWidth: 14
+  sidewalkWidth: 4.5
+  crosswalkWidth: 4
+  lotsPerBlockSide: 2
+  lotMargin: 0.22
+  minBuildingHeight: 14
+  maxBuildingHeight: 52
+  landmarkChance: 0.12
+  landmarkHeightMultiplier: 2.1
+  setbackChance: 0.55
+  floorHeight: 3.4
+  parkChance: 0.2
+  plazaChance: 0.12
+  guaranteePark: 1
+  streetLightSpacing: 17
+  streetLightHeight: 7.5
+  streetLightRange: 16
+  streetLightIntensity: 4.5
+  generateTrafficSignals: 1
+  generateTrees: 1
+  windowGlowColor: {r: 1, g: 0.86, b: 0.62, a: 1}
+  windowGlowIntensity: 3.2
+  streetLightColor: {r: 0.72, g: 0.85, b: 1, a: 1}
+  navMeshVoxelSize: 0.16
+  roadMaterial: {fileID: 0}
+  sidewalkMaterial: {fileID: 0}
+  buildingMaterial: {fileID: 0}
+  glassMaterial: {fileID: 0}
+  parkMaterial: {fileID: 0}
+  buildingPrefabs: []
+  streetLightPrefab: {fileID: 0}
+  treePrefab: {fileID: 0}
