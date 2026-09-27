@@ -6,7 +6,7 @@ Citizens, vehicles and autonomous robots share one city and one simulation clock
 driven by built-in utility AI, bidding for work on a shared task board, and can later be driven by
 external Python / ML / LLM services through the bridge.
 
-**Current version: v0.4 — living city, traffic and robot fleet**
+**Current version: v0.5 — menus, sound, people and a city to the horizon**
 
 | Document | Contents |
 |---|---|
@@ -24,7 +24,11 @@ comes to life:
 - **City** — glass office towers, apartment blocks with balconies, shops with lit signs and
   awnings, parks, plazas with fountains and kiosks, street trees, bus shelters, 300 street lights.
   Windows light up through dusk; a procedural sky follows the sun and the moon.
-- **People** — 120 citizens with daily schedules (sleep, commute, work, shop, relax) who walk the
+- **Surroundings** — the district sits inside a wider city: high-rise and mid-rise rings, suburbs,
+  farmland with a river, and a ring of hills on the horizon.
+- **Sound** — all synthesised in code: traffic, engines, footsteps, robots, birds by day, crickets at
+  night, menu sounds. Volume sliders in Settings.
+- **People** — 120 citizens with jointed bodies and a natural walk cycle, following daily schedules (sleep, commute, work, shop, relax) who walk the
   pavements and cross at zebras.
 - **Traffic** — 80 cars, taxis, vans, buses and trucks on a right-hand lane graph, driven by the
   Intelligent Driver Model: they follow at a safe gap, stop at red, give way to pedestrians and
@@ -60,7 +64,9 @@ Bootstrap Scene**.
 | `Tab` | camera mode: orbit → free-fly → follow |
 | Left click | inspect a person, robot or vehicle |
 | `F` | follow / ride along with the selection |
-| `V` | walk the streets in first person (WASD, Shift to run, Esc frees the cursor) |
+| `V` | walk the streets in first person (WASD, Shift to run) |
+| `Esc` | pause menu (resume, settings, controls, main menu, quit) |
+| `F11` | toggle fullscreen |
 | `Space` | pause |
 | `[` / `]` | slower / faster time |
 
