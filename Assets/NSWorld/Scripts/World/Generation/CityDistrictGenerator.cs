@@ -30,6 +30,7 @@ namespace NSWorld.World.Generation
         [SerializeField] bool generateOnInitialize = true;
 
         readonly List<PointOfInterest> _pointsOfInterest = new List<PointOfInterest>();
+        readonly List<BlockKind> _blockKinds = new List<BlockKind>();
 
         SimulationContext _context;
         MaterialLibrary _materials;
@@ -92,6 +93,7 @@ namespace NSWorld.World.Generation
             BuildIntersections();
             BuildBlocks();
             BuildStreetLighting();
+            BuildStreetFurniture();
 
             BakeNavigation();
 
@@ -110,6 +112,7 @@ namespace NSWorld.World.Generation
         public void Clear()
         {
             _pointsOfInterest.Clear();
+            _blockKinds.Clear();
             _buildingCount = 0;
 
             for (int i = transform.childCount - 1; i >= 0; i--)
@@ -390,6 +393,7 @@ namespace NSWorld.World.Generation
                 _layout.BlockCenters.Add(center);
 
                 BlockKind kind = index == forcedParkIndex ? BlockKind.Park : RollBlockKind();
+                _blockKinds.Add(kind);
                 Transform block = PrimitiveFactory.Empty(parent, $"Block_{bx}_{bz}_{kind}", center).transform;
 
                 BuildBlockBase(block, kind);
@@ -768,10 +772,10 @@ namespace NSWorld.World.Generation
                 });
         }
 
-        void BuildTree(Transform parent, Vector3 localBase)
+        void BuildTree(Transform parent, Vector3 localBase, float scale = 1f)
         {
-            float height = 4.5f + (float)_random.NextDouble() * 3.5f;
-            float canopyRadius = 1.6f + (float)_random.NextDouble() * 1.1f;
+            float height = (4.5f + (float)_random.NextDouble() * 3.5f) * scale;
+            float canopyRadius = (1.6f + (float)_random.NextDouble() * 1.1f) * scale;
 
             PrimitiveFactory.Cylinder(parent, "Trunk",
                 localBase + new Vector3(0f, height * 0.5f, 0f), 0.22f, height,
@@ -787,19 +791,50 @@ namespace NSWorld.World.Generation
         void BuildPlaza(Transform block, Vector3 blockCenter)
         {
             float inner = definition.blockSize - definition.sidewalkWidth * 2f;
+            float deckY = CourtyardTopY + 0.03f;
 
             PrimitiveFactory.Slab(block, "PlazaDeck", Vector2.zero, new Vector2(inner * 0.9f, inner * 0.9f),
-                CourtyardTopY + 0.03f, 0.25f, _materials.Sidewalk, walkable: true, collider: false);
+                deckY, 0.25f, _materials.Sidewalk, walkable: true, collider: false);
+            PrimitiveFactory.Slab(block, "PlazaInlay", Vector2.zero, new Vector2(inner * 0.55f, inner * 0.55f),
+                deckY + 0.01f, 0.05f, _materials.Create("PlazaInlay", new Color(0.42f, 0.43f, 0.46f), 0f, 0.35f),
+                walkable: true, collider: false);
 
-            // Centrepiece: a lit monolith. Cheap, and it gives the district a landmark to orient by.
-            PrimitiveFactory.Box(block, "Monolith", new Vector3(0f, CourtyardTopY + 5f, 0f),
-                new Vector3(2.2f, 10f, 2.2f), _materials.Metal, walkable: false);
-            PrimitiveFactory.Box(block, "MonolithGlow", new Vector3(0f, CourtyardTopY + 5f, 0f),
-                new Vector3(2.32f, 6.5f, 0.6f),
-                _materials.Glow("PlazaGlow", new Color(0.25f, 0.75f, 1f), 3.5f, 0.5f),
+            BuildFountain(block, deckY);
+
+            // Raised planters with a tree in each quadrant soften the hard deck.
+            Material planter = _materials.Create("Planter", new Color(0.55f, 0.53f, 0.5f), 0f, 0.3f);
+            float q = inner * 0.3f;
+            foreach (Vector2 corner in new[] { new Vector2(q, q), new Vector2(-q, q), new Vector2(q, -q), new Vector2(-q, -q) })
+            {
+                PrimitiveFactory.Box(block, "Planter", new Vector3(corner.x, deckY + 0.35f, corner.y),
+                    new Vector3(3.2f, 0.7f, 3.2f), planter, walkable: false);
+                PrimitiveFactory.Slab(block, "PlanterSoil", corner, new Vector2(2.9f, 2.9f), deckY + 0.72f, 0.05f,
+                    _materials.Grass, walkable: false, collider: false);
+                BuildTree(block, new Vector3(corner.x, deckY + 0.72f, corner.y));
+            }
+
+            // The NS Robotics info pillar keeps the plaza's landmark, moved off-centre.
+            var pillar = new Vector3(-inner * 0.36f, 0f, inner * 0.05f);
+            PrimitiveFactory.Box(block, "InfoPillar", pillar + new Vector3(0f, deckY + 3f, 0f),
+                new Vector3(1.4f, 6f, 1.4f), _materials.Metal, walkable: false);
+            PrimitiveFactory.Box(block, "InfoPillarGlow", pillar + new Vector3(0f, deckY + 3.4f, 0f),
+                new Vector3(1.46f, 3.6f, 0.5f), _materials.Glow("PlazaGlow", new Color(0.25f, 0.75f, 1f), 3.5f, 0.5f),
                 walkable: false, collider: false);
 
-            BuildBenches(block, inner);
+            BuildKiosk(block, new Vector3(inner * 0.36f, deckY, -inner * 0.05f));
+
+            // Low bollard lights along the cross paths.
+            Material bollard = _materials.Glow("Bollard", new Color(1f, 0.85f, 0.6f), 2.5f, 0.05f);
+            for (int i = -2; i <= 2; i++)
+            {
+                if (i == 0) continue;
+                float t = i * inner * 0.1f;
+                foreach (Vector2 p in new[] { new Vector2(t, 2.6f), new Vector2(t, -2.6f), new Vector2(2.6f, t), new Vector2(-2.6f, t) })
+                    PrimitiveFactory.Cylinder(block, "Bollard", new Vector3(p.x, deckY + 0.45f, p.y), 0.12f, 0.9f,
+                        bollard, walkable: false);
+            }
+
+            BuildBenches(block, inner * 0.62f);
 
             CreatePoi("Plaza", PoiType.Plaza, blockCenter, blockCenter + Vector3.up * PavementTopY, 30,
                 0f, 0f, new[]
@@ -807,6 +842,121 @@ namespace NSWorld.World.Generation
                     new NeedAffordance { need = NeedType.Social, restorePerHour = 0.5f },
                     new NeedAffordance { need = NeedType.Recreation, restorePerHour = 0.35f }
                 });
+        }
+
+        void BuildFountain(Transform block, float deckY)
+        {
+            Material stone = _materials.Create("FountainStone", new Color(0.72f, 0.71f, 0.68f), 0f, 0.4f);
+            Material water = _materials.Glow("FountainWater", new Color(0.25f, 0.6f, 0.85f), 1.4f, 0.15f);
+            water.SetFloat("_Smoothness", 0.95f);
+
+            PrimitiveFactory.Cylinder(block, "Basin", new Vector3(0f, deckY + 0.3f, 0f), 4.2f, 0.6f, stone,
+                walkable: false, collider: true);
+            PrimitiveFactory.Cylinder(block, "Water", new Vector3(0f, deckY + 0.56f, 0f), 3.9f, 0.1f, water,
+                walkable: false);
+            PrimitiveFactory.Cylinder(block, "Column", new Vector3(0f, deckY + 1.3f, 0f), 0.35f, 1.6f, stone,
+                walkable: false);
+            PrimitiveFactory.Cylinder(block, "Bowl", new Vector3(0f, deckY + 2.15f, 0f), 1.3f, 0.25f, stone,
+                walkable: false);
+            PrimitiveFactory.Cylinder(block, "BowlWater", new Vector3(0f, deckY + 2.28f, 0f), 1.15f, 0.06f, water,
+                walkable: false);
+            PrimitiveFactory.Sphere(block, "Spout", new Vector3(0f, deckY + 2.55f, 0f), 0.28f, water);
+        }
+
+        void BuildKiosk(Transform block, Vector3 basePosition)
+        {
+            Material body = _materials.Create("KioskBody", new Color(0.18f, 0.2f, 0.24f), 0.3f, 0.5f);
+            PrimitiveFactory.Box(block, "Kiosk", basePosition + new Vector3(0f, 1.3f, 0f),
+                new Vector3(2.4f, 2.6f, 2.4f), body, walkable: false);
+            PrimitiveFactory.Box(block, "KioskRoof", basePosition + new Vector3(0f, 2.75f, 0f),
+                new Vector3(3.4f, 0.2f, 3.4f), _materials.Create("KioskRoof", new Color(0.85f, 0.4f, 0.15f), 0f, 0.4f),
+                walkable: false, collider: false);
+            PrimitiveFactory.Box(block, "KioskSign", basePosition + new Vector3(0f, 3.1f, 0f),
+                new Vector3(1.8f, 0.45f, 0.12f), _materials.Glow("KioskSign", new Color(1f, 0.75f, 0.35f), 4f, 0.4f),
+                walkable: false, collider: false);
+            PrimitiveFactory.Box(block, "KioskWindow", basePosition + new Vector3(0f, 1.6f, -1.21f),
+                new Vector3(1.8f, 0.9f, 0.04f), _materials.Glow("KioskWindow", new Color(1f, 0.9f, 0.7f), 2f, 0.3f),
+                walkable: false, collider: false);
+        }
+
+        // ----------------------------------------------------------------------- street furniture
+
+        /// <summary>
+        /// Street trees between the lamps and bus shelters on some blocks. Built before the NavMesh bake
+        /// so pedestrians route around them.
+        /// </summary>
+        void BuildStreetFurniture()
+        {
+            Transform trees = PrimitiveFactory.Empty(_root, "StreetTrees").transform;
+            Transform stops = PrimitiveFactory.Empty(_root, "BusStops").transform;
+            float ring = definition.blockSize * 0.5f - definition.sidewalkWidth * 0.4f;
+            int perEdge = Mathf.Max(2, Mathf.FloorToInt(definition.blockSize / definition.streetLightSpacing));
+            float step = definition.blockSize / perEdge;
+            Material grate = _materials.Create("TreeGrate", new Color(0.12f, 0.12f, 0.13f), 0.6f, 0.4f);
+
+            int blockIndex = 0;
+            for (int bx = 0; bx < definition.blocksX; bx++)
+            for (int bz = 0; bz < definition.blocksZ; bz++, blockIndex++)
+            {
+                var center = new Vector3(BlockCenterX(bx), 0f, BlockCenterZ(bz));
+                bool hasStop = blockIndex % 3 == 1;
+
+                // Edges: (outward normal, tangent). Positions midway between lamps, skipping corners.
+                (Vector3 n, Vector3 t)[] edges =
+                {
+                    (Vector3.forward, Vector3.right), (Vector3.back, Vector3.left),
+                    (Vector3.right, Vector3.back), (Vector3.left, Vector3.forward)
+                };
+                for (int e = 0; e < edges.Length; e++)
+                {
+                    for (int i = 1; i < perEdge; i++)
+                    {
+                        float along = -definition.blockSize * 0.5f + step * i;
+                        Vector3 position = center + edges[e].n * ring + edges[e].t * along + Vector3.up * PavementTopY;
+
+                        if (hasStop && e == 0 && i == 1)
+                        {
+                            BuildBusStop(stops, position, edges[e].n);
+                            continue;
+                        }
+                        if (!definition.generateTrees) continue;
+
+                        PrimitiveFactory.Slab(trees, "TreeGrate", new Vector2(position.x, position.z),
+                            new Vector2(1.3f, 1.3f), PavementTopY + 0.01f, 0.02f, grate, walkable: false, collider: false);
+                        BuildTree(trees, position, 0.75f);
+                    }
+                }
+            }
+        }
+
+        void BuildBusStop(Transform parent, Vector3 position, Vector3 roadSide)
+        {
+            var stop = PrimitiveFactory.Empty(parent, "BusStop", position).transform;
+            // Local +z faces the road; the shelter's back is towards the buildings.
+            stop.localRotation = Quaternion.LookRotation(roadSide, Vector3.up);
+
+            Material frame = _materials.Metal;
+            Material glass = _materials.Create("ShelterGlass", new Color(0.55f, 0.7f, 0.78f), 0.1f, 0.95f);
+            const float length = 4.2f, height = 2.5f, depth = 1.5f;
+
+            PrimitiveFactory.Box(stop, "Roof", new Vector3(0f, height, 0f), new Vector3(length + 0.3f, 0.12f, depth + 0.3f),
+                frame, walkable: false, collider: false);
+            PrimitiveFactory.Box(stop, "BackPanel", new Vector3(0f, height * 0.5f, -depth * 0.5f),
+                new Vector3(length, height - 0.1f, 0.05f), glass, walkable: false);
+            foreach (float side in new[] { -1f, 1f })
+                PrimitiveFactory.Box(stop, "Post", new Vector3(side * length * 0.5f, height * 0.5f, depth * 0.5f),
+                    new Vector3(0.1f, height, 0.1f), frame, walkable: false, collider: false);
+            PrimitiveFactory.Box(stop, "Bench", new Vector3(0f, 0.45f, -depth * 0.25f), new Vector3(length * 0.7f, 0.08f, 0.45f),
+                frame, walkable: false, collider: false);
+
+            Color adColor = SignPalette[_random.Next(SignPalette.Length)];
+            PrimitiveFactory.Box(stop, "AdPanel", new Vector3(length * 0.5f, height * 0.5f, 0f),
+                new Vector3(0.08f, height - 0.4f, depth * 0.9f),
+                _materials.Glow($"Ad{ColorUtility.ToHtmlStringRGB(adColor)}", Color.Lerp(adColor, Color.white, 0.35f), 2.5f, 0.5f),
+                walkable: false);
+            PrimitiveFactory.Box(stop, "RouteSign", new Vector3(-length * 0.5f, height + 0.45f, depth * 0.5f),
+                new Vector3(0.5f, 0.5f, 0.06f), _materials.Glow("BusSign", new Color(0.2f, 0.6f, 1f), 2.5f, 0.6f),
+                walkable: false, collider: false);
         }
 
         void BuildBenches(Transform block, float inner)

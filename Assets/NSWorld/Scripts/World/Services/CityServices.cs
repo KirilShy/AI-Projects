@@ -23,7 +23,7 @@ namespace NSWorld.World
 
         [Header("Infrastructure")]
         [Tooltip("A waste bin next to every Nth street light.")]
-        [Range(1, 8)] [SerializeField] int binEveryNthLight = 3;
+        [Range(1, 8)] [SerializeField] int binEveryNthLight = 5;
         [Range(1, 24)] [SerializeField] int chargingDocks = 10;
         [Range(1, 4)] [SerializeField] int padsPerDock = 3;
 
