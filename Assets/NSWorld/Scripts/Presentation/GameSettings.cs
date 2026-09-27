@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using NSWorld.Audio;
 using NSWorld.Robotics;
 using UnityEngine;
 
 namespace NSWorld.Presentation
 {
     /// <summary>
-    /// The player's preferences — display, graphics, mouse, HUD and the AI dispatcher — persisted in
+    /// The player's preferences — display, graphics, mouse, sound, HUD and the AI dispatcher — persisted in
     /// PlayerPrefs and applied the moment they change, which is what players expect of a settings
     /// screen.
     ///
@@ -24,6 +25,9 @@ namespace NSWorld.Presentation
         const string SensitivityKey = Prefix + "mouseSensitivity";
         const string ShowHudKey = Prefix + "showHud";
         const string AiDispatcherKey = Prefix + "aiDispatcher";
+        const string MasterVolumeKey = Prefix + "masterVolume";
+        const string WorldVolumeKey = Prefix + "worldVolume";
+        const string UiVolumeKey = Prefix + "uiVolume";
 
         public const float MinSensitivity = 0.25f;
         public const float MaxSensitivity = 3f;
@@ -42,6 +46,15 @@ namespace NSWorld.Presentation
 
         public static bool ShowHud { get; set; } = true;
         public static bool AiDispatcher { get; set; } = true;
+
+        /// <summary>Overall sound level, 0–1.</summary>
+        public static float MasterVolume { get; set; } = 1f;
+
+        /// <summary>Level of the city itself — ambience, traffic, robots and people — 0–1.</summary>
+        public static float WorldVolume { get; set; } = 1f;
+
+        /// <summary>Level of menu sounds, 0–1.</summary>
+        public static float UiVolume { get; set; } = 1f;
 
         /// <summary>
         /// False until <see cref="Load"/> has run. Saving before then would overwrite the player's
@@ -67,6 +80,9 @@ namespace NSWorld.Presentation
             MouseSensitivity = 1f;
             ShowHud = defaultShowHud;
             AiDispatcher = defaultAiDispatcher;
+            MasterVolume = 1f;
+            WorldVolume = 1f;
+            UiVolume = 1f;
 
             try
             {
@@ -76,6 +92,9 @@ namespace NSWorld.Presentation
                 MouseSensitivity = PlayerPrefs.GetFloat(SensitivityKey, MouseSensitivity);
                 ShowHud = PlayerPrefs.GetInt(ShowHudKey, ShowHud ? 1 : 0) != 0;
                 AiDispatcher = PlayerPrefs.GetInt(AiDispatcherKey, AiDispatcher ? 1 : 0) != 0;
+                MasterVolume = PlayerPrefs.GetFloat(MasterVolumeKey, MasterVolume);
+                WorldVolume = PlayerPrefs.GetFloat(WorldVolumeKey, WorldVolume);
+                UiVolume = PlayerPrefs.GetFloat(UiVolumeKey, UiVolume);
             }
             catch (Exception e)
             {
@@ -85,6 +104,9 @@ namespace NSWorld.Presentation
             int levels = QualitySettings.names.Length;
             QualityLevel = Mathf.Clamp(QualityLevel, 0, Mathf.Max(0, levels - 1));
             MouseSensitivity = Mathf.Clamp(MouseSensitivity, MinSensitivity, MaxSensitivity);
+            MasterVolume = Mathf.Clamp01(MasterVolume);
+            WorldVolume = Mathf.Clamp01(WorldVolume);
+            UiVolume = Mathf.Clamp01(UiVolume);
             IsLoaded = true;
         }
 
@@ -100,6 +122,9 @@ namespace NSWorld.Presentation
                 PlayerPrefs.SetFloat(SensitivityKey, MouseSensitivity);
                 PlayerPrefs.SetInt(ShowHudKey, ShowHud ? 1 : 0);
                 PlayerPrefs.SetInt(AiDispatcherKey, AiDispatcher ? 1 : 0);
+                PlayerPrefs.SetFloat(MasterVolumeKey, MasterVolume);
+                PlayerPrefs.SetFloat(WorldVolumeKey, WorldVolume);
+                PlayerPrefs.SetFloat(UiVolumeKey, UiVolume);
                 PlayerPrefs.Save();
             }
             catch (Exception e)
@@ -162,6 +187,14 @@ namespace NSWorld.Presentation
             if (rig != null) rig.LookSensitivityScale = MouseSensitivity;
             if (hud != null) hud.Visible = ShowHud;
             if (dispatcher != null) dispatcher.DispatcherEnabled = AiDispatcher;
+        }
+
+        /// <summary>Pushes the three volume levels into the city's audio mix.</summary>
+        public static void ApplyAudio()
+        {
+            CityAudio.MasterVolume = MasterVolume;
+            CityAudio.WorldVolume = WorldVolume;
+            CityAudio.UiVolume = UiVolume;
         }
 
         public static void ToggleFullscreen()

@@ -283,6 +283,12 @@ namespace NSWorld.Agents.Citizens
         float _speed;
         float _pelvisRestY;
 
+        /// <summary>
+        /// Walk-cycle phase in radians, growing with distance walked: 2π per stride. The left foot is
+        /// furthest forward at π/2 and the right at 3π/2 (mod 2π) — where footstep sounds land.
+        /// </summary>
+        public float WalkPhase => _phase;
+
         public void Bind(HumanRig rig)
         {
             _rig = rig;

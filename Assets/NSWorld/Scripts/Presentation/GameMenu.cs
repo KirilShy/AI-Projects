@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using NSWorld.Audio;
 using NSWorld.Core;
 using NSWorld.Robotics;
 using UnityEngine;
@@ -102,6 +103,13 @@ namespace NSWorld.Presentation
         float _sensitivityLabelValue = -1f;
         string _timeLabel;
         float _timeLabelValue = -1f;
+        readonly string[] _volumeLabels = new string[3];
+        readonly float[] _volumeLabelValues = { -1f, -1f, -1f };
+
+        // Hover sounds: the control under the mouse on the last repaint and on this one, keyed by rect.
+        int _hoverId;
+        int _hoverCandidate;
+        float _suppressHoverUntil;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Install()
@@ -144,6 +152,9 @@ namespace NSWorld.Presentation
         {
             Bind();
 
+            CityAudio.MenuOpen = IsOpen;
+            CityAudio.FirstPersonWalk = _rig != null && _rig.Mode == CameraMode.Walk;
+
             CameraInputState input = CameraInput.Read();
             if (input.ToggleFullscreen) GameSettings.ToggleFullscreen();
 
@@ -157,11 +168,19 @@ namespace NSWorld.Presentation
                     break;
                 case MenuState.PauseMenu:
                     if (!input.Menu) break;
-                    if (_panel != Panel.Buttons) ShowPanel(Panel.Buttons);
+                    if (_panel != Panel.Buttons)
+                    {
+                        CityAudio.PlayUi(UiSound.Click);
+                        ShowPanel(Panel.Buttons);
+                    }
                     else Resume();
                     break;
                 case MenuState.MainMenu:
-                    if (input.Menu && _panel != Panel.Buttons) ShowPanel(Panel.Buttons);
+                    if (input.Menu && _panel != Panel.Buttons)
+                    {
+                        CityAudio.PlayUi(UiSound.Click);
+                        ShowPanel(Panel.Buttons);
+                    }
                     break;
             }
         }
@@ -195,6 +214,7 @@ namespace NSWorld.Presentation
                     GameSettings.ApplyStartup();
                 }
                 GameSettings.ApplyGameplay(_rig, _hud, _dispatcher);
+                GameSettings.ApplyAudio();
             }
 
             if (IsOpen) ApplyMenuEffects();
@@ -217,12 +237,15 @@ namespace NSWorld.Presentation
 
         void OpenMenu(MenuState state)
         {
+            bool wasOpen = _state != MenuState.None;
             _state = state;
             _panel = Panel.Buttons;
             IsOpen = true;
+            _hoverId = 0;
 
             if (state == MenuState.PauseMenu && _context != null)
                 _pauseSubtitle = $"Day {_context.Now.Day}   ·   {_context.Now.ToClockString()}";
+            if (!wasOpen) CityAudio.PlayUi(UiSound.Open);
 
             ApplyMenuEffects();
         }
@@ -255,6 +278,7 @@ namespace NSWorld.Presentation
 
         void CloseMenu(bool paused)
         {
+            CityAudio.PlayUi(UiSound.Close);
             _state = MenuState.None;
             _panel = Panel.Buttons;
             IsOpen = false;
@@ -314,6 +338,8 @@ namespace NSWorld.Presentation
                 return;
             }
 
+            if (Event.current.type == EventType.Repaint) _hoverCandidate = 0;
+
             Fill(new Rect(0f, 0f, Screen.width, Screen.height),
                 new Color(0f, 0f, 0f, _state == MenuState.MainMenu ? 0.3f : 0.5f));
 
@@ -332,6 +358,8 @@ namespace NSWorld.Presentation
                 colour.a = 1f - fade;
                 Fill(new Rect(0f, 0f, Screen.width, Screen.height), colour);
             }
+
+            FinishHover();
         }
 
         void DrawLoading()
@@ -398,14 +426,14 @@ namespace NSWorld.Presentation
 
         bool MenuButton(float x, ref float y, float width, float height, float gap, string label)
         {
-            bool clicked = GUI.Button(new Rect(x, y, width, height), label, _button);
+            bool clicked = SoundButton(new Rect(x, y, width, height), label, _button);
             y += height + gap;
             return clicked;
         }
 
         void DrawSettings()
         {
-            const int rows = 7;
+            const int rows = 10;
             float width = U(780f);
             float rowHeight = U(56f);
             float pad = U(32f);
@@ -461,6 +489,38 @@ namespace NSWorld.Presentation
             }
             y += rowHeight;
 
+            // Sound: master, the city itself, and these menus.
+            Row(x, y, inner, labelWidth, rowHeight, "Master volume");
+            float master = Slider(ControlRect(cx, y, cw, rowHeight), GameSettings.MasterVolume, 0f, 1f,
+                VolumeLabel(0, GameSettings.MasterVolume));
+            if (!Mathf.Approximately(master, GameSettings.MasterVolume))
+            {
+                GameSettings.MasterVolume = master;
+                GameSettings.ApplyAudio();
+            }
+            y += rowHeight;
+
+            Row(x, y, inner, labelWidth, rowHeight, "City & ambience");
+            float world = Slider(ControlRect(cx, y, cw, rowHeight), GameSettings.WorldVolume, 0f, 1f,
+                VolumeLabel(1, GameSettings.WorldVolume));
+            if (!Mathf.Approximately(world, GameSettings.WorldVolume))
+            {
+                GameSettings.WorldVolume = world;
+                GameSettings.ApplyAudio();
+            }
+            y += rowHeight;
+
+            Row(x, y, inner, labelWidth, rowHeight, "Menu sounds");
+            float ui = Slider(ControlRect(cx, y, cw, rowHeight), GameSettings.UiVolume, 0f, 1f,
+                VolumeLabel(2, GameSettings.UiVolume));
+            if (!Mathf.Approximately(ui, GameSettings.UiVolume))
+            {
+                GameSettings.UiVolume = ui;
+                GameSettings.ApplyAudio();
+                CityAudio.PlayUi(UiSound.Click); // a preview of the new level
+            }
+            y += rowHeight;
+
             // Show HUD
             Row(x, y, inner, labelWidth, rowHeight, "Show HUD");
             bool showHud = Toggle(ToggleRect(cx, y, rowHeight), GameSettings.ShowHud);
@@ -495,7 +555,7 @@ namespace NSWorld.Presentation
             GUI.Label(ControlRect(cx, y, cw, rowHeight), TimeLabel(), _action);
             y += rowHeight + U(26f);
 
-            if (GUI.Button(new Rect(panel.center.x - U(130f), y, U(260f), backHeight), "Back", _button))
+            if (SoundButton(new Rect(panel.center.x - U(130f), y, U(260f), backHeight), "Back", _button))
                 ShowPanel(Panel.Buttons);
 
             DrawFooter("Esc back");
@@ -525,7 +585,7 @@ namespace NSWorld.Presentation
             DrawControlColumn(OtherControls, x + columnWidth + columnGap, y, columnWidth, rowHeight);
             y += rows * rowHeight + U(26f);
 
-            if (GUI.Button(new Rect(panel.center.x - U(130f), y, U(260f), backHeight), "Back", _button))
+            if (SoundButton(new Rect(panel.center.x - U(130f), y, U(260f), backHeight), "Back", _button))
                 ShowPanel(Panel.Buttons);
 
             DrawFooter("Esc back");
@@ -567,18 +627,18 @@ namespace NSWorld.Presentation
             new Rect(x, y + U(8f), U(130f), rowHeight - U(16f));
 
         bool Toggle(Rect rect, bool value) =>
-            GUI.Button(rect, value ? "ON" : "OFF", value ? _toggleOn : _smallButton) ? !value : value;
+            SoundButton(rect, value ? "ON" : "OFF", value ? _toggleOn : _smallButton) ? !value : value;
 
         /// <summary>A ‹ value › selector. Returns -1, 0 or +1.</summary>
         int Cycler(Rect rect, string value)
         {
             float arrow = U(52f);
             int step = 0;
-            if (GUI.Button(new Rect(rect.x, rect.y, arrow, rect.height), "‹", _smallButton)) step = -1;
+            if (SoundButton(new Rect(rect.x, rect.y, arrow, rect.height), "‹", _smallButton)) step = -1;
             var middle = new Rect(rect.x + arrow + U(4f), rect.y, rect.width - (arrow + U(4f)) * 2f, rect.height);
             Fill(middle, new Color(1f, 1f, 1f, 0.04f));
             GUI.Label(middle, value, _value);
-            if (GUI.Button(new Rect(rect.xMax - arrow, rect.y, arrow, rect.height), "›", _smallButton)) step = 1;
+            if (SoundButton(new Rect(rect.xMax - arrow, rect.y, arrow, rect.height), "›", _smallButton)) step = 1;
             return step;
         }
 
@@ -597,6 +657,43 @@ namespace NSWorld.Presentation
 
             GUI.Label(new Rect(rect.xMax - labelWidth, rect.y, labelWidth, rect.height), label, _value);
             return result;
+        }
+
+        /// <summary>GUI.Button with a hover tick and a click sound.</summary>
+        bool SoundButton(Rect rect, string label, GUIStyle style)
+        {
+            TrackHover(rect);
+            if (!GUI.Button(rect, label, style)) return false;
+            CityAudio.PlayUi(UiSound.Click);
+            // The layout often changes under the pointer on a click; do not tick for that.
+            _suppressHoverUntil = Time.unscaledTime + 0.25f;
+            return true;
+        }
+
+        void TrackHover(Rect rect)
+        {
+            Event e = Event.current;
+            if (e == null || e.type != EventType.Repaint || !rect.Contains(e.mousePosition)) return;
+            _hoverCandidate = ((Mathf.RoundToInt(rect.x) * 73856093) ^ (Mathf.RoundToInt(rect.y) * 19349663)) | 1;
+        }
+
+        /// <summary>Ticks once when the pointer moves onto a different control. Called at the end of OnGUI.</summary>
+        void FinishHover()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (_hoverCandidate != 0 && _hoverCandidate != _hoverId && Time.unscaledTime >= _suppressHoverUntil)
+                CityAudio.PlayUi(UiSound.Hover);
+            _hoverId = _hoverCandidate;
+        }
+
+        string VolumeLabel(int slot, float value)
+        {
+            if (_volumeLabels[slot] == null || !Mathf.Approximately(value, _volumeLabelValues[slot]))
+            {
+                _volumeLabelValues[slot] = value;
+                _volumeLabels[slot] = $"{Mathf.RoundToInt(value * 100f)}%";
+            }
+            return _volumeLabels[slot];
         }
 
         void DrawPanel(Rect rect)
