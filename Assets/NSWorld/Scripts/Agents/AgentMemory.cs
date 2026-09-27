@@ -27,7 +27,7 @@ namespace NSWorld.Agents
     public sealed class AgentMemory
     {
         readonly Dictionary<string, MemoryFact> _facts = new Dictionary<string, MemoryFact>();
-        readonly List<string> _expired = new List<string>();
+        readonly List<string> _keys = new List<string>();
 
         public int Capacity { get; set; } = 48;
         public float ConfidenceDecayPerHour { get; set; } = 0.25f;
@@ -61,17 +61,20 @@ namespace NSWorld.Agents
             if (hours <= 0f || _facts.Count == 0) return;
 
             float loss = ConfidenceDecayPerHour * hours;
-            _expired.Clear();
 
-            foreach (KeyValuePair<string, MemoryFact> pair in _facts)
+            // MemoryFact is a struct, so the decayed copy must be written back — and Unity's Mono
+            // runtime throws if a dictionary is written to mid-enumeration, even for an existing key.
+            _keys.Clear();
+            _keys.AddRange(_facts.Keys);
+
+            for (int i = 0; i < _keys.Count; i++)
             {
-                MemoryFact fact = pair.Value;
+                string key = _keys[i];
+                MemoryFact fact = _facts[key];
                 fact.Confidence -= loss;
-                if (fact.Confidence <= ForgetBelowConfidence) _expired.Add(pair.Key);
-                else _facts[pair.Key] = fact;
+                if (fact.Confidence <= ForgetBelowConfidence) _facts.Remove(key);
+                else _facts[key] = fact;
             }
-
-            for (int i = 0; i < _expired.Count; i++) _facts.Remove(_expired[i]);
         }
 
         void ForgetWeakest()
