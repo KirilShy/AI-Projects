@@ -37,6 +37,15 @@ comes to life:
 
 No external art assets are required: everything is generated.
 
+## Local AI dispatcher (optional, free)
+
+With [Ollama](https://ollama.com) running and `ollama pull qwen2.5:7b` done, a local language model
+dispatches the fleet: every 10 s it assigns free robots to fresh jobs with a one-line reason, shown on
+the inspected robot ("AI: Dark street at night, nearest repair robot (120 m)") and summarised in the
+fleet panel. It runs on the local GPU (~1–3 s per round, no API costs, no internet). The game
+validates every assignment, and if Ollama is not running the robots simply bid for work themselves.
+Endpoint and model are fields on the **AI Dispatcher** object in the scene.
+
 ## Running it
 
 **In the Editor** — open the project in Unity 6000.4, open `Assets/NSWorld/Scenes/District_01`, press
