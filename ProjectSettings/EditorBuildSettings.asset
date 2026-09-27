@@ -4,5 +4,8 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/NSWorld/Scenes/District_01.unity
+    guid: 336485a98f9f55f46b47d5341b972805
   m_configObjects: {}

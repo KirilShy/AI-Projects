@@ -50,8 +50,8 @@ namespace NSWorld.World
         [Header("Fog")]
         [SerializeField] bool driveFog = true;
         [SerializeField] Gradient fogColor;
-        [SerializeField] float dayFogDensity = 0.0017f;
-        [SerializeField] float nightFogDensity = 0.0034f;
+        [SerializeField] float dayFogDensity = 0.0012f;
+        [SerializeField] float nightFogDensity = 0.0026f;
 
         [Header("Night lighting")]
         [Tooltip("Ambient level below which street lights switch on.")]
@@ -134,7 +134,9 @@ namespace NSWorld.World
                 RenderSettings.fog = true;
                 RenderSettings.fogMode = FogMode.ExponentialSquared;
                 RenderSettings.fogColor = fogColor.Evaluate(t);
-                RenderSettings.fogDensity = Mathf.Lerp(nightFogDensity, dayFogDensity, ambient);
+                // Clear quickly after dawn: the district should read crisply for most of the day.
+                RenderSettings.fogDensity = Mathf.Lerp(nightFogDensity, dayFogDensity,
+                    Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.15f, 0.55f, ambient)));
             }
 
             if (skybox != null)

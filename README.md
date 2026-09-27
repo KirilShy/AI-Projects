@@ -2,10 +2,11 @@
 
 A 3D futuristic-city digital twin and AI simulation platform for **NS Robotics**.
 
-Citizens, vehicles and autonomous robots share one agent architecture, live on one simulation clock,
-and can be driven either by built-in utility AI or by external Python / ML / LLM services.
+Citizens, vehicles and autonomous robots share one city and one simulation clock. Robots are
+driven by built-in utility AI, bidding for work on a shared task board, and can later be driven by
+external Python / ML / LLM services through the bridge.
 
-**Current version: v0.1 (Phase 1 — Foundation)**
+**Current version: v0.4 — living city, traffic and robot fleet**
 
 | Document | Contents |
 |---|---|
@@ -15,23 +16,52 @@ and can be driven either by built-in utility AI or by external Python / ML / LLM
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Unity ↔ Python observation/decision contract |
 | [python/README.md](python/README.md) | Reference AI service |
 
+## What it does
+
+Press Play and a 5×5-block district builds itself, the pedestrian NavMesh bakes, and the city
+comes to life:
+
+- **City** — glass office towers, apartment blocks with balconies, shops with lit signs and
+  awnings, parks, plazas with fountains and kiosks, street trees, bus shelters, 300 street lights.
+  Windows light up through dusk; a procedural sky follows the sun and the moon.
+- **People** — 120 citizens with daily schedules (sleep, commute, work, shop, relax) who walk the
+  pavements and cross at zebras.
+- **Traffic** — 80 cars, taxis, vans, buses and trucks on a right-hand lane graph, driven by the
+  Intelligent Driver Model: they follow at a safe gap, stop at red, give way to pedestrians and
+  robots on crossings, wait to turn left, and never block a junction. One signal per approach,
+  phased as a green wave.
+- **Robots** — 16 cleaner, 10 delivery and 5 repair robots. The city generates work (litter where
+  people walk, bins that fill, lamps that fail, shop-to-home deliveries); robots bid for it on the
+  task board by priority, distance and battery, drive to it along the pavements, do it, and recharge
+  at docks. The HUD's fleet panel shows the job board, response times and street condition.
+
+No external art assets are required: everything is generated.
+
+## Running it
+
+**In the Editor** — open the project in Unity 6000.4, open `Assets/NSWorld/Scenes/District_01`, press
+Play and click the Game view. To regenerate the scene after changing settings: **NS World ▸ Create
+Bootstrap Scene**.
+
+**Standalone** — `Builds/Windows/NSWorldSimulator.exe` (built from the Editor; not committed).
+
+| Input | Action |
+|---|---|
+| `W A S D`, `Q`/`E`, mouse | move / down-up / look (right-drag), pan (middle-drag), zoom (wheel) |
+| `Tab` | camera mode: orbit → free-fly → follow |
+| Left click | inspect a person, robot or vehicle |
+| `F` | follow / ride along with the selection |
+| `V` | walk the streets in first person (WASD, Shift to run, Esc frees the cursor) |
+| `Space` | pause |
+| `[` / `]` | slower / faster time |
+
 ## Stack
 
-- Unity 6 (6000.x LTS), C#
-- **URP** with the Deferred+ path — chosen over HDRP for agent scale, headless RL runs and platform
-  reach ([rationale](docs/ARCHITECTURE.md#2-rendering-pipeline-why-urp-not-hdrp))
-- Unity AI Navigation (NavMesh) for pedestrians and robots; lane graph for vehicles (Phase 3)
-- Blender-authored modular assets ([workflow](Assets/NSWorld/Art/README.md))
-- Python 3.11 + FastAPI for the AI services
-
-## What v0.1 does
-
-Press Play and a city district builds itself — roads, sidewalks, crosswalks, futuristic towers, a
-park, a plaza, street lights and signal posts — the NavMesh bakes at runtime, and citizens spawn and
-live a daily schedule: sleep, commute, work, shop, relax, go home. The sun tracks the simulated time
-of day and the street lights come on at dusk.
-
-No external art assets are required to run it.
+- Unity 6 (6000.4), C#, **URP** (Forward+, SSAO, soft shadows, bloom/ACES post-processing)
+- Unity AI Navigation (runtime NavMesh) for pedestrians and robots; a lane graph for vehicles
+- Python 3.11 + FastAPI for the AI services (optional)
+- Driven from the command line with the [Unity CLI](https://unity.com/blog/meet-the-unity-cli) and
+  the `com.unity.pipeline` package (run C#, enter Play mode, capture screenshots on a live Editor)
 
 ## Layout
 
@@ -39,13 +69,13 @@ No external art assets are required to run it.
 Assets/NSWorld/Scripts/
   Core/         clock, tick scheduler, event bus, world state, bootstrap
   Navigation/   navigation service, locomotion abstractions
-  World/        district generation, POIs, day/night, traffic signals
+  World/        district generation, facades, day/night, signals, task board, city services
   Agents/       agent framework, sensors, goals, actions, citizens
-  Vehicles/     Phase 3
-  Robotics/     Phase 4
-  Presentation/ camera rig, HUD
+  Vehicles/     lane graph, IDM driving, traffic system, vehicle models
+  Robotics/     robot brain, goals, actions, fleet, robot models
+  Presentation/ camera rig (orbit, fly, follow, walk), HUD with fleet panel
   Bridge/       Python/AI integration
-  Editor/       scene + asset generation tooling
+  Editor/       scene builder, render pipeline setup
 ```
 
 ## Licence

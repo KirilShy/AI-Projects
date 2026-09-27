@@ -1,19 +1,14 @@
-# Vehicles — Phase 3
+# Vehicles
 
-Reserved. Vehicles are `Agent`s like everything else; what differs is how they move and how they
-navigate.
-
-Planned contents:
+Road traffic on a lane graph derived from `DistrictLayout` — the same source the visible roads are
+built from.
 
 | File | Role |
 |---|---|
-| `LaneGraph.cs` | Directed lane segments with speed limits, connections and signal bindings, built from `DistrictLayout.Roads` (already emitted by the generator) |
-| `LaneFollowLocomotion.cs` | `ILocomotion` implementation that follows lanes rather than a NavMesh |
-| `VehicleGoals.cs` | `DriveToGoal`, `ParkGoal`, `YieldGoal` |
-| `CarFollowingModel.cs` | IDM-style longitudinal control: gap, desired speed, comfortable deceleration |
-| `LaneChangeController.cs` | Gap acceptance and merging |
-| `VehicleFactory.cs` | Runtime assembly, mirroring `CitizenFactory` |
+| `LaneGraph.cs` | Right-hand lanes both ways on every street, stop lines before the crossings, curved junction paths |
+| `Vehicle.cs` | Intelligent Driver Model; a leader, a red light and a pedestrian are all obstacles to the same equation |
+| `TrafficSystem.cs` | Spawns the fleet, routes (no U-turns), answers leader / pedestrian / room / oncoming queries |
+| `VehicleFactory.cs` | Sedans, hatchbacks, SUVs, taxis, vans, buses and trucks with brake and head lights |
 
-Everything above the `ILocomotion` boundary — sensors, goals, decisions, actions, the Python
-bridge — is reused unchanged. That is the payoff for putting the interface in Phase 1 rather than
-discovering the need for it here.
+Vehicles move at real-world speed, not at the accelerated simulation clock, and signal controllers
+run on the same real-time base so their phases match the traffic.

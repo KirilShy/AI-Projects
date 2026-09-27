@@ -1,30 +1,19 @@
-# Robotics — Phase 4 (the NS Robotics flagship)
+# Robotics
 
-Reserved. Robots are `Agent`s with a battery, a task goal provider, and their own actions.
-
-Planned contents:
+Robots are `Agent`s: the same stack as citizens with a different goal provider.
 
 | File | Role |
 |---|---|
-| `TaskBoard.cs` | `ISimulationSystem`. Posted → claimed → in-progress → completed/failed/expired |
-| `SimulationTask.cs` | Kind, location, priority, payload, claimant, deadline |
-| `TaskGoalProvider.cs` | `IGoalProvider` that turns open tasks into scored goals (priority ÷ travel cost, gated on battery) |
-| `RobotBattery.cs` | Charge model; drains with distance and work, restored at a `ChargingDock` POI |
-| `CleanerBot.cs` | Zone patrol, litter detection, cleaning actions |
-| `DeliveryBot.cs` | Multi-leg routing, pickup/handover, rerouting when blocked |
-| `Actions/` | `ClaimTaskAction`, `PerformWorkAction`, `DockAndChargeAction`, `HandoverAction` |
-| `FaultInjector.cs` | Stuck wheel, blocked path, battery failure — recovery behaviour that is never exercised is not implemented |
+| `RobotBrain.cs` | Goal provider per role; battery affordability check; dock lookup |
+| `RobotGoals.cs` | `ServiceTaskGoal` (bid on the best open task), `RechargeGoal`, `PatrolGoal` |
+| `RobotActions.cs` | `ServiceTaskAction` (claim → travel → work → complete, with delivery pickup/drop-off), `ChargeAction`, `PatrolAction`, battery drain |
+| `RobotFactory.cs` | Cleaner, delivery and repair models and their agent definitions |
+| `RobotBody.cs` | Status light, brushes, beacon, lid and cargo, telescoping repair mast with sparks |
+| `RobotFleet.cs` | Commissions the fleet at the charging docks |
 
-## Why the task board rather than assigning jobs directly
+Work comes from `World/Services`: `TaskBoard` (the job market) and `CityServices` (bins, litter,
+lamp failures, deliveries, charging docks). Robots never receive orders; they bid. An external
+dispatcher can replace the bidding without the robots noticing.
 
-Robots **bid on work** instead of being handed a script. A waste bin fills and posts a task; a
-delivery request posts a task; whichever robot's cost function wins claims it. That is how a real
-fleet-management backend behaves, which means the Phase 5 Python service can replace the local
-dispatcher wholesale without the robots noticing.
-
-## Reused from Phase 1, unchanged
-
-`Agent`, `AgentContext`, `NeedSet` (battery is a need), `AgentMemory`, `ActionRunner`,
-`MoveToAction`, `UsePlaceAction`, `NavMeshLocomotion`, `UtilityDecisionProvider`,
-`RemoteDecisionProvider`. A `CleanerBot` is a composition of existing parts plus its own goals —
-if it needs a new base class, something in the architecture has gone wrong.
+Battery drains per metre travelled (robots move at real speed while the clock runs faster) plus per
+hour of on-site work, and recharges per simulated hour at a dock.

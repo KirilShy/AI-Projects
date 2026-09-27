@@ -204,7 +204,8 @@ namespace NSWorld.Presentation
                 else counts[3]++;
             }
 
-            float height = 164f + _fleetCounts.Count * 18f + _tasks.RecentlyCompleted.Count * 18f;
+            int rows = 1 + _fleetCounts.Count + TaskRows.Length + 1 + _tasks.RecentlyCompleted.Count;
+            float height = 40f + rows * 23f;
             GUILayout.BeginArea(new Rect(Screen.width - 382f, 12f, 370f, height), _panel);
             GUILayout.Label("NS ROBOTICS FLEET", _header);
 
