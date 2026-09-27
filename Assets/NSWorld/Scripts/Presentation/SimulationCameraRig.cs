@@ -65,7 +65,7 @@ namespace NSWorld.Presentation
         public int InitializationOrder => 200; // last: it frames whatever the world turned out to be
 
         public CameraMode Mode => mode;
-        public Agent FollowTarget { get; private set; }
+        public Transform FollowTarget { get; private set; }
 
         public void Initialize(SimulationContext context)
         {
@@ -217,11 +217,11 @@ namespace NSWorld.Presentation
                 followOffset.z = Mathf.Clamp(followOffset.z + input.Zoom * 40f, -30f, -2f);
 
             Quaternion yaw = Quaternion.Euler(0f, _flyYaw, 0f);
-            Vector3 desired = FollowTarget.Position + yaw * followOffset;
+            Vector3 desired = FollowTarget.position + yaw * followOffset;
 
             _targetPosition = Vector3.Lerp(_targetPosition, desired, followLerp * Time.unscaledDeltaTime);
             _targetRotation = Quaternion.LookRotation(
-                (FollowTarget.Position + Vector3.up * 1.2f) - _targetPosition, Vector3.up);
+                (FollowTarget.position + Vector3.up * 1.2f) - _targetPosition, Vector3.up);
         }
 
         void UpdateWalk(CameraInputState input)
@@ -323,13 +323,24 @@ namespace NSWorld.Presentation
             _targetPosition = transform.position;
         }
 
-        public void Follow(Agent agent)
+        public void Follow(Agent agent) => Follow(agent != null ? agent.transform : null);
+
+        /// <summary>Ride along with anything that moves: an agent, a car, a bus.</summary>
+        public void Follow(Transform target)
         {
-            FollowTarget = agent;
-            if (agent == null) return;
+            FollowTarget = target;
+            if (target == null) return;
+
+            // Chase distance scales with what is being followed: a pedestrian and a bus need very
+            // different framing. Start behind its direction of travel.
+            var bounds = new Bounds(target.position, Vector3.zero);
+            foreach (Renderer r in target.GetComponentsInChildren<Renderer>()) bounds.Encapsulate(r.bounds);
+            float size = Mathf.Max(bounds.size.x, bounds.size.z);
+            followOffset = new Vector3(0f, Mathf.Max(3.2f, bounds.size.y * 1.3f + 1.6f),
+                -Mathf.Max(5.5f, size * 0.6f + 6f));
             if (mode == CameraMode.Walk) ExitWalk();
             mode = CameraMode.Follow;
-            _flyYaw = transform.eulerAngles.y;
+            _flyYaw = target.eulerAngles.y;
         }
 
         public void FocusOn(Vector3 point)

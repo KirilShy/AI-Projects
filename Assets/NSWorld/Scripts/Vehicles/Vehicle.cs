@@ -19,7 +19,7 @@ namespace NSWorld.Vehicles
     /// 60× speed is not a car. They stop when the simulation is paused.
     /// </summary>
     [AddComponentMenu("NS World/Vehicles/Vehicle")]
-    public sealed class Vehicle : MonoBehaviour, ISimulationEntity
+    public sealed class Vehicle : MonoBehaviour, ISimulationEntity, IInspectable
     {
         // IDM parameters. Deliberately a little assertive: city driving, not a motorway.
         const float MaxAcceleration = 1.9f;
@@ -66,6 +66,21 @@ namespace NSWorld.Vehicles
         public Lane CurrentLane => _lane;
         public Lane NextLane => _nextLane;
         public string Status { get; private set; } = "driving";
+
+        public string InspectTitle => $"{Type} {name.Substring(name.LastIndexOf('_') + 1)}";
+
+        public void DescribeForInspector(List<string> lines)
+        {
+            lines.Add($"Status:  {Status}");
+            lines.Add($"Speed:   {Speed * 3.6f:0} km/h   (cruise {_cruiseSpeed * 3.6f:0})");
+            if (_nextLane != null && _lane != null)
+            {
+                int turn = LaneGraph.TurnOf(_lane, _nextLane);
+                lines.Add($"Next:    {(turn > 0 ? "turn right" : turn < 0 ? "turn left" : "straight on")}" +
+                          $" at junction {_lane.To.Index}");
+            }
+            lines.Add($"Length:  {Length:0.0} m");
+        }
 
         /// <summary>Distance of this vehicle's centre from the start of its lane; negative in a junction.</summary>
         public float DistanceAlongLane => _inJunction ? -1f : _s;

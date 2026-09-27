@@ -27,6 +27,8 @@ namespace NSWorld.Presentation
         TaskBoard _tasks;
         CityServices _services;
         Agent _selected;
+        IInspectable _inspected;
+        readonly List<string> _inspectLines = new List<string>(8);
         GUIStyle _panel;
         GUIStyle _header;
         GUIStyle _label;
@@ -56,6 +58,7 @@ namespace NSWorld.Presentation
             CameraInputState input = CameraInput.Read();
             if (input.Select) TrySelectAgent(input.PointerPosition);
             if (input.Focus && _selected != null) _rig?.Follow(_selected);
+            else if (input.Focus && _inspected != null) _rig?.Follow(_inspected.transform);
         }
 
         void TrySelectAgent(Vector2 pointer)
@@ -67,7 +70,19 @@ namespace NSWorld.Presentation
             if (!Physics.Raycast(ray, out RaycastHit hit, selectionRayDistance)) return;
 
             Agent agent = hit.collider.GetComponentInParent<Agent>();
-            if (agent != null) _selected = agent;
+            if (agent != null)
+            {
+                _selected = agent;
+                _inspected = null;
+                return;
+            }
+
+            var inspectable = hit.collider.GetComponentInParent<IInspectable>();
+            if (inspectable != null)
+            {
+                _inspected = inspectable;
+                _selected = null;
+            }
         }
 
         void OnGUI()
@@ -78,6 +93,7 @@ namespace NSWorld.Presentation
             DrawWorldPanel();
             if (_tasks != null) DrawFleetPanel();
             if (_selected != null) DrawAgentPanel();
+            else if (_inspected != null && (_inspected as Object) != null) DrawInspectPanel();
             DrawHelp();
         }
 
@@ -235,6 +251,18 @@ namespace NSWorld.Presentation
             TaskKind.RepairStreetLight => "fixed a street light",
             _ => "delivered a parcel"
         };
+
+        void DrawInspectPanel()
+        {
+            _inspectLines.Clear();
+            _inspected.DescribeForInspector(_inspectLines);
+
+            GUILayout.BeginArea(new Rect(12f, 254f, 310f, 40f + (_inspectLines.Count + 1) * 20f), _panel);
+            GUILayout.Label(_inspected.InspectTitle, _header);
+            for (int i = 0; i < _inspectLines.Count; i++) GUILayout.Label(_inspectLines[i], _label);
+            GUILayout.Label("F to ride along · click something else to inspect", _label);
+            GUILayout.EndArea();
+        }
 
         void DrawAgentPanel()
         {
