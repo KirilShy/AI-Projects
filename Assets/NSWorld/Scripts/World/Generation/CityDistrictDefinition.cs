@@ -21,8 +21,8 @@ namespace NSWorld.World.Generation
     {
         [Header("Layout")]
         public int seed = 20260801;
-        [Range(1, 8)] public int blocksX = 2;
-        [Range(1, 8)] public int blocksZ = 2;
+        [Range(1, 8)] public int blocksX = 5;
+        [Range(1, 8)] public int blocksZ = 5;
         [Tooltip("Edge length of a city block, in metres.")]
         [Range(20f, 160f)] public float blockSize = 62f;
         [Range(6f, 30f)] public float roadWidth = 14f;
@@ -51,8 +51,9 @@ namespace NSWorld.World.Generation
         [Header("Street furniture")]
         [Range(6f, 40f)] public float streetLightSpacing = 17f;
         [Range(4f, 12f)] public float streetLightHeight = 7.5f;
-        [Range(2f, 30f)] public float streetLightRange = 16f;
-        [Range(0.5f, 12f)] public float streetLightIntensity = 4.5f;
+        [Range(2f, 40f)] public float streetLightRange = 22f;
+        [Tooltip("URP point lights fall off with the square of distance, so this is far above 1.")]
+        [Range(0.5f, 150f)] public float streetLightIntensity = 55f;
         public bool generateTrafficSignals = true;
         public bool generateTrees = true;
 
@@ -63,7 +64,7 @@ namespace NSWorld.World.Generation
 
         [Header("Navigation")]
         [Tooltip("Voxel size for the runtime NavMesh bake. Smaller is more accurate and slower.")]
-        [Range(0.05f, 0.5f)] public float navMeshVoxelSize = 0.16f;
+        [Range(0.05f, 0.5f)] public float navMeshVoxelSize = 0.2f;
 
         [Header("Art overrides (Phase 2 — leave empty for procedural)")]
         public Material roadMaterial;

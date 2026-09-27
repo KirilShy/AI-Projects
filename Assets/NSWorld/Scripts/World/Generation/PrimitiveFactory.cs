@@ -86,6 +86,25 @@ namespace NSWorld.World.Generation
             return go;
         }
 
+        /// <summary>
+        /// A box whose sides carry a window facade at real-world scale. See <see cref="FacadeMesh"/>.
+        /// </summary>
+        public static GameObject FacadeBox(Transform parent, string name, Vector3 center, Vector3 size,
+            Material material, Vector2 module, Vector2Int uvOffset, float floorsBelow, bool collider = true)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = center;
+
+            go.AddComponent<MeshFilter>().sharedMesh = FacadeMesh.Get(size, module, uvOffset, floorsBelow);
+            go.AddComponent<MeshRenderer>().sharedMaterial = material;
+
+            if (collider) go.AddComponent<BoxCollider>().size = size;
+
+            MarkNavigation(go, false);
+            return go;
+        }
+
         public static GameObject Empty(Transform parent, string name, Vector3 localPosition = default)
         {
             var go = new GameObject(name);

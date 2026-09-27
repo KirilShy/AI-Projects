@@ -15,7 +15,7 @@ MonoBehaviour:
   scenarioName: "District 01 \u2014 Default Day"
   seed: 20260801
   deterministicEntityIds: 1
-  citizenCount: 12
+  citizenCount: 120
   cleanerBotCount: 0
   deliveryBotCount: 0
   vehicleCount: 0

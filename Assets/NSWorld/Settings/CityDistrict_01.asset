@@ -13,8 +13,8 @@ MonoBehaviour:
   m_Name: CityDistrict_01
   m_EditorClassIdentifier: NSWorld.World::NSWorld.World.Generation.CityDistrictDefinition
   seed: 20260801
-  blocksX: 2
-  blocksZ: 2
+  blocksX: 5
+  blocksZ: 5
   blockSize: 62
   roadWidth: 14
   sidewalkWidth: 4.5
@@ -32,14 +32,14 @@ MonoBehaviour:
   guaranteePark: 1
   streetLightSpacing: 17
   streetLightHeight: 7.5
-  streetLightRange: 16
-  streetLightIntensity: 4.5
+  streetLightRange: 22
+  streetLightIntensity: 55
   generateTrafficSignals: 1
   generateTrees: 1
   windowGlowColor: {r: 1, g: 0.86, b: 0.62, a: 1}
   windowGlowIntensity: 3.2
   streetLightColor: {r: 0.72, g: 0.85, b: 1, a: 1}
-  navMeshVoxelSize: 0.16
+  navMeshVoxelSize: 0.2
   roadMaterial: {fileID: 0}
   sidewalkMaterial: {fileID: 0}
   buildingMaterial: {fileID: 0}

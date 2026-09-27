@@ -19,7 +19,7 @@ namespace NSWorld.Core
         public bool deterministicEntityIds = true;
 
         [Header("Population")]
-        [Min(0)] public int citizenCount = 12;
+        [Min(0)] public int citizenCount = 120;
         [Min(0)] public int cleanerBotCount;   // Phase 4
         [Min(0)] public int deliveryBotCount;  // Phase 4
         [Min(0)] public int vehicleCount;      // Phase 3

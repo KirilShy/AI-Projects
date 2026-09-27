@@ -126,8 +126,11 @@ namespace NSWorld.World.Generation
 
         void BuildGround(Vector2 total)
         {
-            PrimitiveFactory.Slab(_root, "Ground", Vector2.zero, total * 1.6f, 0f, 2f,
+            // Wide enough that the fog, not a cliff edge, is what you see at the horizon.
+            GameObject ground = PrimitiveFactory.Slab(_root, "Ground", Vector2.zero, total * 6f, 0f, 2f,
                 _materials.Ground, walkable: false);
+            // Nothing walks on it, and including it would make the NavMesh bake cover 36× the district.
+            ground.GetComponent<NavMeshModifier>().ignoreFromBuild = true;
         }
 
         void BuildRoads(Vector2 total)
@@ -367,6 +370,31 @@ namespace NSWorld.World.Generation
                 CourtyardTopY, 0.3f, innerMaterial, walkable: true, collider: false);
         }
 
+        enum LotUse { Office, Shop, Residence }
+
+        static readonly Vector2 OfficeModule = new Vector2(3f, 3.6f);
+        static readonly Vector2 ResidentialModule = new Vector2(3.2f, 3.1f);
+        static readonly Vector2 StorefrontModule = new Vector2(4.5f, 4.6f);
+
+        static readonly Color[] OfficePalette =
+        {
+            new Color(0.62f, 0.66f, 0.72f), new Color(0.42f, 0.48f, 0.56f), new Color(0.30f, 0.36f, 0.44f),
+            new Color(0.36f, 0.52f, 0.56f), new Color(0.72f, 0.66f, 0.56f), new Color(0.50f, 0.55f, 0.62f)
+        };
+
+        static readonly Color[] ResidentialPalette =
+        {
+            new Color(0.72f, 0.45f, 0.36f), new Color(0.86f, 0.78f, 0.62f), new Color(0.92f, 0.89f, 0.82f),
+            new Color(0.60f, 0.68f, 0.58f), new Color(0.55f, 0.30f, 0.26f), new Color(0.52f, 0.60f, 0.70f),
+            new Color(0.88f, 0.70f, 0.52f)
+        };
+
+        static readonly Color[] SignPalette =
+        {
+            new Color(0.2f, 0.9f, 1f), new Color(1f, 0.25f, 0.7f), new Color(1f, 0.55f, 0.15f),
+            new Color(0.55f, 1f, 0.3f), new Color(1f, 0.85f, 0.2f), new Color(0.6f, 0.4f, 1f)
+        };
+
         void BuildBuildings(Transform block, Vector3 blockCenter, BlockKind kind)
         {
             float inner = definition.blockSize - definition.sidewalkWidth * 2f;
@@ -379,20 +407,46 @@ namespace NSWorld.World.Generation
                 float localX = -inner * 0.5f + lotSize * (lx + 0.5f);
                 float localZ = -inner * 0.5f + lotSize * (lz + 0.5f);
                 float footprint = lotSize * (1f - definition.lotMargin);
-
-                float height = Mathf.Lerp(definition.minBuildingHeight, definition.maxBuildingHeight,
-                    (float)_random.NextDouble());
-                if (_random.NextDouble() < definition.landmarkChance)
-                    height *= definition.landmarkHeightMultiplier;
-
                 var localCenter = new Vector3(localX, 0f, localZ);
-                BuildTower(block, localCenter, footprint, height, _random.Next());
+                Vector3 facing = FacingOf(localCenter);
+
+                LotUse use = RollLotUse(kind, lx, lz);
+                switch (use)
+                {
+                    case LotUse.Office:
+                        float height = Mathf.Lerp(definition.minBuildingHeight, definition.maxBuildingHeight,
+                            (float)_random.NextDouble());
+                        if (_random.NextDouble() < definition.landmarkChance)
+                            height *= definition.landmarkHeightMultiplier;
+                        BuildOfficeTower(block, localCenter, footprint, height, facing);
+                        break;
+                    case LotUse.Shop:
+                        BuildShop(block, localCenter, footprint, facing);
+                        break;
+                    default:
+                        BuildApartments(block, localCenter, footprint, 4 + _random.Next(6), facing);
+                        break;
+                }
                 _buildingCount++;
 
                 Vector3 entrance = EntrancePosition(blockCenter, localCenter);
-                CreatePoiForBuilding(kind, blockCenter + localCenter, entrance, lx, lz);
+                CreatePoiForUse(use, blockCenter + localCenter, entrance);
             }
         }
+
+        LotUse RollLotUse(BlockKind kind, int lx, int lz)
+        {
+            bool commercial = kind == BlockKind.Commercial ||
+                              (kind == BlockKind.Mixed && (lx + lz) % 2 == 0);
+            if (!commercial) return LotUse.Residence;
+            return _random.NextDouble() < 0.45 ? LotUse.Shop : LotUse.Office;
+        }
+
+        /// <summary>Unit axis from the block centre towards the street a lot faces.</summary>
+        static Vector3 FacingOf(Vector3 localCenter) =>
+            Mathf.Abs(localCenter.x) >= Mathf.Abs(localCenter.z)
+                ? new Vector3(Mathf.Sign(localCenter.x), 0f, 0f)
+                : new Vector3(0f, 0f, Mathf.Sign(localCenter.z));
 
         /// <summary>
         /// Pushes the entrance out to the pavement ring on whichever side of the block the lot
@@ -408,68 +462,203 @@ namespace NSWorld.World.Generation
             return blockCenter + local + Vector3.up * PavementTopY;
         }
 
-        void BuildTower(Transform block, Vector3 localCenter, float footprint, float height, int variant)
+        Vector2Int RandomUvOffset() =>
+            new Vector2Int(_random.Next(FacadeTextures.Modules), _random.Next(FacadeTextures.Modules));
+
+        T Pick<T>(T[] options) => options[_random.Next(options.Length)];
+
+        static float WholeFloors(float height, float floorHeight) =>
+            Mathf.Max(floorHeight, Mathf.Round(height / floorHeight) * floorHeight);
+
+        /// <summary>
+        /// A box attached to one face of a building: <paramref name="along"/> is its width along the
+        /// face, <paramref name="depth"/> how far it protrudes, <paramref name="outset"/> how far its
+        /// back sits from the face.
+        /// </summary>
+        static GameObject FaceBox(Transform parent, string name, Vector3 facing, float halfWidth,
+            float y, float along, float height, float depth, float outset, Material material)
         {
-            var tower = PrimitiveFactory.Empty(block, $"Building_{variant % 1000}", localCenter).transform;
-            Material facade = _materials.FacadeVariant(variant);
+            Vector3 center = facing * (halfWidth + outset + depth * 0.5f) + Vector3.up * y;
+            Vector3 size = Mathf.Abs(facing.x) > 0.5f
+                ? new Vector3(depth, height, along)
+                : new Vector3(along, height, depth);
+            return PrimitiveFactory.Box(parent, name, center, size, material, walkable: false, collider: false);
+        }
+
+        void BuildOfficeTower(Transform block, Vector3 localCenter, float footprint, float height,
+            Vector3 facing)
+        {
+            var tower = PrimitiveFactory.Empty(block, $"Office_{_buildingCount}", localCenter).transform;
+            Material lobby = _materials.Facade(FacadeStyle.Storefront, new Color(0.32f, 0.35f, 0.4f), 0.6f);
+            Material facade = _materials.Facade(FacadeStyle.Office, Pick(OfficePalette), 0.6f);
+            Vector2Int uv = RandomUvOffset();
 
             const float podiumHeight = 5f;
             float baseY = CourtyardTopY;
 
-            PrimitiveFactory.Box(tower, "Podium",
-                new Vector3(0f, baseY + podiumHeight * 0.5f, 0f),
-                new Vector3(footprint, podiumHeight, footprint), facade, walkable: false);
+            PrimitiveFactory.FacadeBox(tower, "Podium", new Vector3(0f, baseY + podiumHeight * 0.5f, 0f),
+                new Vector3(footprint, podiumHeight, footprint), lobby, StorefrontModule, uv, 0f);
+            FaceBox(tower, "LobbyCanopy", facing, footprint * 0.5f, baseY + podiumHeight - 0.6f,
+                footprint * 0.45f, 0.25f, 2.2f, 0f, _materials.Metal);
+            FaceBox(tower, "LobbyLight", facing, footprint * 0.5f, baseY + podiumHeight - 0.78f,
+                footprint * 0.4f, 0.06f, 1.9f, 0.1f,
+                _materials.Glow("Lobby", new Color(0.85f, 0.93f, 1f), 3f, 0.25f));
 
-            float remaining = Mathf.Max(4f, height - podiumHeight);
-            float shaftWidth = footprint * 0.88f;
+            float remaining = Mathf.Max(8f, height - podiumHeight);
+            float shaftWidth = footprint * 0.9f;
             float shaftY = baseY + podiumHeight;
 
             bool setback = _random.NextDouble() < definition.setbackChance && remaining > 18f;
-            float lowerHeight = setback ? remaining * 0.62f : remaining;
+            float lowerHeight = WholeFloors(setback ? remaining * 0.62f : remaining, OfficeModule.y);
 
-            PrimitiveFactory.Box(tower, "Shaft",
-                new Vector3(0f, shaftY + lowerHeight * 0.5f, 0f),
-                new Vector3(shaftWidth, lowerHeight, shaftWidth), _materials.Glass, walkable: false);
-
-            BuildWindowBands(tower, shaftY, lowerHeight, shaftWidth);
-            BuildCornerFins(tower, shaftY, lowerHeight, shaftWidth, facade);
+            PrimitiveFactory.FacadeBox(tower, "Shaft", new Vector3(0f, shaftY + lowerHeight * 0.5f, 0f),
+                new Vector3(shaftWidth, lowerHeight, shaftWidth), facade, OfficeModule, uv, 0f);
+            BuildCornerFins(tower, shaftY, lowerHeight, shaftWidth, _materials.Metal);
 
             float topY = shaftY + lowerHeight;
+            float topWidth = shaftWidth;
             if (setback)
             {
-                float upperHeight = remaining - lowerHeight;
-                float upperWidth = shaftWidth * 0.68f;
-                PrimitiveFactory.Box(tower, "Setback",
-                    new Vector3(0f, topY + upperHeight * 0.5f, 0f),
-                    new Vector3(upperWidth, upperHeight, upperWidth), _materials.Glass, walkable: false);
-                BuildWindowBands(tower, topY, upperHeight, upperWidth);
+                float upperHeight = WholeFloors(remaining - lowerHeight, OfficeModule.y);
+                topWidth = shaftWidth * 0.7f;
+                PrimitiveFactory.FacadeBox(tower, "Setback", new Vector3(0f, topY + upperHeight * 0.5f, 0f),
+                    new Vector3(topWidth, upperHeight, topWidth), facade, OfficeModule, uv,
+                    lowerHeight / OfficeModule.y);
                 topY += upperHeight;
             }
 
-            PrimitiveFactory.Box(tower, "Roof", new Vector3(0f, topY + 0.35f, 0f),
-                new Vector3(footprint * 0.92f, 0.7f, footprint * 0.92f), _materials.Metal,
+            PrimitiveFactory.Box(tower, "Roof", new Vector3(0f, topY + 0.3f, 0f),
+                new Vector3(topWidth * 1.02f, 0.6f, topWidth * 1.02f), _materials.Metal,
                 walkable: false, collider: false);
+            BuildRooftopUnits(tower, topY + 0.6f, topWidth);
 
             if (height > definition.maxBuildingHeight * 0.9f)
             {
                 PrimitiveFactory.Cylinder(tower, "Mast", new Vector3(0f, topY + 4f, 0f), 0.12f, 8f,
                     _materials.Metal, false);
                 PrimitiveFactory.Sphere(tower, "Beacon", new Vector3(0f, topY + 8f, 0f), 0.35f,
-                    _materials.Create("Beacon", new Color(0.9f, 0.1f, 0.12f), 0f, 0.6f,
-                        new Color(1f, 0.12f, 0.15f) * 4f));
+                    _materials.Glow("Beacon", new Color(1f, 0.12f, 0.15f), 4f, 0.5f));
             }
         }
 
-        void BuildWindowBands(Transform tower, float fromY, float height, float width)
+        void BuildApartments(Transform block, Vector3 localCenter, float footprint, int floors,
+            Vector3 facing)
         {
-            float bandSpacing = definition.floorHeight * 2f;
-            var bands = PrimitiveFactory.Empty(tower, "WindowBands").transform;
+            var building = PrimitiveFactory.Empty(block, $"Apartments_{_buildingCount}", localCenter).transform;
+            Color wall = Pick(ResidentialPalette);
+            Material facade = _materials.Facade(FacadeStyle.Residential, wall, 0.2f);
+            Vector2Int uv = RandomUvOffset();
 
-            for (float y = fromY + bandSpacing; y < fromY + height - 1f; y += bandSpacing)
+            float baseY = CourtyardTopY;
+            float floorHeight = ResidentialModule.y;
+            float height = floors * floorHeight;
+            float width = footprint * 0.94f;
+
+            PrimitiveFactory.FacadeBox(building, "Body", new Vector3(0f, baseY + height * 0.5f, 0f),
+                new Vector3(width, height, width), facade, ResidentialModule, uv, 0f);
+
+            // Balconies on the street face and the face opposite it: a slab and a glass railing per
+            // floor. They are what makes a box read as "flats" at a glance.
+            Material slab = _materials.Create("BalconySlab", new Color(0.82f, 0.82f, 0.8f), 0f, 0.3f);
+            Material rail = _materials.Create("BalconyRail", new Color(0.35f, 0.45f, 0.5f), 0.6f, 0.9f);
+            float balconyWidth = width * 0.72f;
+            foreach (Vector3 side in new[] { facing, -facing })
             {
-                PrimitiveFactory.Box(bands, "Band", new Vector3(0f, y, 0f),
-                    new Vector3(width * 1.008f, 0.55f, width * 1.008f),
-                    _materials.WindowGlow, walkable: false, collider: false);
+                for (int f = 1; f < floors; f++)
+                {
+                    float y = baseY + f * floorHeight;
+                    FaceBox(building, "Balcony", side, width * 0.5f, y, balconyWidth, 0.18f, 1.4f, 0f, slab);
+                    FaceBox(building, "Railing", side, width * 0.5f, y + 0.55f, balconyWidth, 0.95f, 0.06f,
+                        1.34f, rail);
+                }
+            }
+
+            float topY = baseY + height;
+            BuildParapet(building, topY, width, _materials.Create($"Parapet{ColorUtility.ToHtmlStringRGB(wall)}",
+                wall * 0.8f, 0f, 0.2f));
+
+            if (_random.NextDouble() < 0.5) BuildSolarPanels(building, topY, width);
+            else
+                PrimitiveFactory.Cylinder(building, "WaterTank",
+                    new Vector3(width * 0.2f, topY + 1.3f, -width * 0.15f), 1.2f, 2.6f, _materials.Metal, false);
+
+            FaceBox(building, "Porch", facing, width * 0.5f, baseY + 2.8f, 3.6f, 0.2f, 1.6f, 0f,
+                _materials.Metal);
+            FaceBox(building, "PorchLight", facing, width * 0.5f, baseY + 2.66f, 1.2f, 0.06f, 0.4f, 0.6f,
+                _materials.Glow("PorchLight", new Color(1f, 0.8f, 0.55f), 3f, 0.1f));
+        }
+
+        void BuildShop(Transform block, Vector3 localCenter, float footprint, Vector3 facing)
+        {
+            var building = PrimitiveFactory.Empty(block, $"Shop_{_buildingCount}", localCenter).transform;
+            Vector2Int uv = RandomUvOffset();
+            float baseY = CourtyardTopY;
+            float width = footprint * 0.94f;
+
+            float shopHeight = StorefrontModule.y;
+            Material storefront = _materials.Facade(FacadeStyle.Storefront, new Color(0.22f, 0.24f, 0.27f), 0.7f);
+            PrimitiveFactory.FacadeBox(building, "Storefront", new Vector3(0f, baseY + shopHeight * 0.5f, 0f),
+                new Vector3(width, shopHeight, width), storefront, StorefrontModule, uv, 0f);
+
+            int upperFloors = 1 + _random.Next(3);
+            float upperHeight = upperFloors * ResidentialModule.y;
+            Material upper = _materials.Facade(FacadeStyle.Residential, Pick(ResidentialPalette), 0.2f);
+            PrimitiveFactory.FacadeBox(building, "Upper",
+                new Vector3(0f, baseY + shopHeight + upperHeight * 0.5f, 0f),
+                new Vector3(width, upperHeight, width), upper, ResidentialModule, uv, 0f);
+
+            Color signColor = Pick(SignPalette);
+            string signKey = ColorUtility.ToHtmlStringRGB(signColor);
+            FaceBox(building, "Sign", facing, width * 0.5f, baseY + shopHeight - 0.2f, width * 0.62f, 1.1f,
+                0.3f, 0f, _materials.Glow($"Sign{signKey}", signColor, 4.5f, 0.45f));
+            FaceBox(building, "Awning", facing, width * 0.5f, baseY + 3.2f, width * 0.86f, 0.14f, 1.6f, 0f,
+                _materials.Create($"Awning{signKey}", signColor * 0.55f, 0f, 0.3f));
+
+            float topY = baseY + shopHeight + upperHeight;
+            BuildParapet(building, topY, width, _materials.Metal);
+            BuildRooftopUnits(building, topY, width);
+        }
+
+        void BuildParapet(Transform parent, float topY, float width, Material material)
+        {
+            const float height = 0.9f;
+            const float thickness = 0.3f;
+            float half = width * 0.5f - thickness * 0.5f;
+            float y = topY + height * 0.5f;
+            PrimitiveFactory.Box(parent, "Parapet", new Vector3(0f, y, half),
+                new Vector3(width, height, thickness), material, false, collider: false);
+            PrimitiveFactory.Box(parent, "Parapet", new Vector3(0f, y, -half),
+                new Vector3(width, height, thickness), material, false, collider: false);
+            PrimitiveFactory.Box(parent, "Parapet", new Vector3(half, y, 0f),
+                new Vector3(thickness, height, width), material, false, collider: false);
+            PrimitiveFactory.Box(parent, "Parapet", new Vector3(-half, y, 0f),
+                new Vector3(thickness, height, width), material, false, collider: false);
+        }
+
+        void BuildRooftopUnits(Transform parent, float topY, float width)
+        {
+            int count = 1 + _random.Next(3);
+            for (int i = 0; i < count; i++)
+            {
+                var size = new Vector3(1.6f + (float)_random.NextDouble() * 2f, 1.2f + (float)_random.NextDouble(),
+                    1.6f + (float)_random.NextDouble() * 2f);
+                float range = width * 0.3f;
+                var center = new Vector3(Jitter(range), topY + size.y * 0.5f, Jitter(range));
+                PrimitiveFactory.Box(parent, "RooftopUnit", center, size, _materials.Metal, false, collider: false);
+            }
+        }
+
+        void BuildSolarPanels(Transform parent, float topY, float width)
+        {
+            Material panel = _materials.Create("SolarPanel", new Color(0.08f, 0.12f, 0.24f), 0.7f, 0.9f);
+            int rows = Mathf.Max(1, Mathf.FloorToInt(width * 0.5f / 2.4f));
+            for (int r = 0; r < rows; r++)
+            {
+                float z = -width * 0.25f + r * 2.4f;
+                GameObject row = PrimitiveFactory.Box(parent, "SolarPanel",
+                    new Vector3(0f, topY + 0.7f, z), new Vector3(width * 0.6f, 0.08f, 1.8f), panel, false,
+                    collider: false);
+                row.transform.localRotation = Quaternion.Euler(-22f, 0f, 0f);
             }
         }
 
@@ -552,8 +741,8 @@ namespace NSWorld.World.Generation
                 new Vector3(2.2f, 10f, 2.2f), _materials.Metal, walkable: false);
             PrimitiveFactory.Box(block, "MonolithGlow", new Vector3(0f, CourtyardTopY + 5f, 0f),
                 new Vector3(2.32f, 6.5f, 0.6f),
-                _materials.Create("PlazaGlow", new Color(0.2f, 0.7f, 1f), 0.2f, 0.9f,
-                    new Color(0.25f, 0.75f, 1f) * 3.5f), walkable: false, collider: false);
+                _materials.Glow("PlazaGlow", new Color(0.25f, 0.75f, 1f), 3.5f, 0.5f),
+                walkable: false, collider: false);
 
             BuildBenches(block, inner);
 
@@ -655,41 +844,34 @@ namespace NSWorld.World.Generation
 
         // -------------------------------------------------------------------- points of interest
 
-        void CreatePoiForBuilding(BlockKind kind, Vector3 buildingCenter, Vector3 entrance, int lx, int lz)
+        void CreatePoiForUse(LotUse use, Vector3 buildingCenter, Vector3 entrance)
         {
-            bool commercial = kind == BlockKind.Commercial ||
-                              (kind == BlockKind.Mixed && (lx + lz) % 2 == 0);
-
-            if (commercial)
+            switch (use)
             {
-                bool shop = _random.NextDouble() < 0.45;
-                if (shop)
-                {
+                case LotUse.Shop:
                     CreatePoi($"Shop {_pointsOfInterest.Count}", PoiType.Shop, buildingCenter, entrance,
                         12, 7f, 22f, new[]
                         {
                             new NeedAffordance { need = NeedType.Hunger, restorePerHour = 1.6f },
                             new NeedAffordance { need = NeedType.Social, restorePerHour = 0.2f }
                         });
-                }
-                else
-                {
+                    break;
+                case LotUse.Office:
                     CreatePoi($"Office {_pointsOfInterest.Count}", PoiType.Workplace, buildingCenter,
                         entrance, 24, 6f, 21f, new[]
                         {
                             new NeedAffordance { need = NeedType.Income, restorePerHour = 0.5f },
                             new NeedAffordance { need = NeedType.Social, restorePerHour = 0.1f }
                         });
-                }
-            }
-            else
-            {
-                CreatePoi($"Residence {_pointsOfInterest.Count}", PoiType.Residence, buildingCenter,
-                    entrance, 6, 0f, 0f, new[]
-                    {
-                        new NeedAffordance { need = NeedType.Energy, restorePerHour = 0.34f },
-                        new NeedAffordance { need = NeedType.Hunger, restorePerHour = 0.6f }
-                    });
+                    break;
+                default:
+                    CreatePoi($"Residence {_pointsOfInterest.Count}", PoiType.Residence, buildingCenter,
+                        entrance, 6, 0f, 0f, new[]
+                        {
+                            new NeedAffordance { need = NeedType.Energy, restorePerHour = 0.34f },
+                            new NeedAffordance { need = NeedType.Hunger, restorePerHour = 0.6f }
+                        });
+                    break;
             }
         }
 

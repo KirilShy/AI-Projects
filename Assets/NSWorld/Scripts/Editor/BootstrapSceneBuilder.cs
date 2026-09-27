@@ -10,6 +10,8 @@ using NSWorld.World.Generation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 namespace NSWorld.EditorTools
@@ -44,8 +46,12 @@ namespace NSWorld.EditorTools
             AgentDefinition citizen = CreateOrLoad<AgentDefinition>("Agent_Citizen");
             DailySchedule schedule = CreateOrLoad<DailySchedule>("Schedule_OfficeWorker");
 
-            BuildEnvironment(out Light sun);
-            GameObject simulation = BuildSimulation(settings, district, citizen, schedule, sun);
+            BuildEnvironment(out Light sun, out Light moon);
+            Material sky = CreateOrLoadSky();
+            RenderSettings.skybox = sky;
+            RenderSettings.sun = sun;
+            BuildPostProcessing();
+            GameObject simulation = BuildSimulation(settings, district, citizen, schedule, sun, moon, sky);
             BuildCamera();
 
             EditorSceneManager.MarkSceneDirty(scene);
@@ -69,7 +75,7 @@ namespace NSWorld.EditorTools
             EditorSceneManager.MarkSceneDirty(generator.gameObject.scene);
         }
 
-        static void BuildEnvironment(out Light sun)
+        static void BuildEnvironment(out Light sun, out Light moon)
         {
             var sunGo = new GameObject("Sun");
             sun = sunGo.AddComponent<Light>();
@@ -80,7 +86,7 @@ namespace NSWorld.EditorTools
             sunGo.transform.rotation = Quaternion.Euler(48f, 130f, 0f);
 
             var moonGo = new GameObject("Moon");
-            Light moon = moonGo.AddComponent<Light>();
+            moon = moonGo.AddComponent<Light>();
             moon.type = LightType.Directional;
             moon.intensity = 0.25f;
             moon.color = new Color(0.55f, 0.66f, 0.95f);
@@ -93,7 +99,7 @@ namespace NSWorld.EditorTools
         }
 
         static GameObject BuildSimulation(SimulationSettings settings, CityDistrictDefinition district,
-            AgentDefinition citizen, DailySchedule schedule, Light sun)
+            AgentDefinition citizen, DailySchedule schedule, Light sun, Light moon, Material sky)
         {
             var root = new GameObject("Simulation");
             root.AddComponent<SimulationClock>();
@@ -109,6 +115,8 @@ namespace NSWorld.EditorTools
 
             AddSystem<DayNightCycle>(root, "DayNight", out DayNightCycle dayNight);
             SetPrivateField(dayNight, "sun", sun);
+            SetPrivateField(dayNight, "moon", moon);
+            SetPrivateField(dayNight, "skybox", sky);
 
             AddSystem<CitizenSpawner>(root, "Citizens", out CitizenSpawner spawner);
             SetPrivateField(spawner, "citizenDefinition", citizen);
@@ -127,14 +135,80 @@ namespace NSWorld.EditorTools
             camera.tag = "MainCamera";
             camera.fieldOfView = 55f;
             camera.nearClipPlane = 0.2f;
-            camera.farClipPlane = 1200f;
+            camera.farClipPlane = 2400f;
             camera.allowHDR = true;
+            camera.allowMSAA = true;
+
+            var cameraData = cameraGo.AddComponent<UniversalAdditionalCameraData>();
+            cameraData.renderPostProcessing = true;
+            cameraData.antialiasing = AntialiasingMode.None; // MSAA handles geometry edges
             cameraGo.transform.SetPositionAndRotation(
                 new Vector3(-70f, 62f, -85f), Quaternion.Euler(30f, 40f, 0f));
 
             cameraGo.AddComponent<AudioListener>();
             cameraGo.AddComponent<SimulationCameraRig>();
             cameraGo.AddComponent<SimulationHud>();
+        }
+
+        static Material CreateOrLoadSky()
+        {
+            string path = $"{SettingsFolder}/Sky_Procedural.mat";
+            var sky = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (sky != null) return sky;
+
+            sky = new Material(Shader.Find("Skybox/Procedural")) { name = "Sky_Procedural" };
+            AssetDatabase.CreateAsset(sky, path);
+            return sky;
+        }
+
+        /// <summary>
+        /// The global grade. ACES tonemapping lets the sun, lit windows and signs all be HDR-bright
+        /// without clipping; bloom is what turns emissive windows and street lamps into "a city at
+        /// night"; the rest is a light contrast/saturation lift and a soft vignette.
+        /// </summary>
+        static void BuildPostProcessing()
+        {
+            string path = $"{SettingsFolder}/PostFX.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, path);
+            }
+
+            Override<Tonemapping>(profile).mode.Override(TonemappingMode.ACES);
+
+            Bloom bloom = Override<Bloom>(profile);
+            bloom.threshold.Override(1.0f);
+            bloom.intensity.Override(0.85f);
+            bloom.scatter.Override(0.7f);
+            bloom.highQualityFiltering.Override(true);
+
+            ColorAdjustments color = Override<ColorAdjustments>(profile);
+            color.postExposure.Override(0.35f);
+            color.contrast.Override(12f);
+            color.saturation.Override(12f);
+
+            Vignette vignette = Override<Vignette>(profile);
+            vignette.intensity.Override(0.2f);
+            vignette.smoothness.Override(0.45f);
+
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+
+            var go = new GameObject("Post Processing");
+            var volume = go.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = profile;
+        }
+
+        static T Override<T>(VolumeProfile profile) where T : VolumeComponent
+        {
+            if (profile.TryGet(out T component)) return component;
+            component = profile.Add<T>(true);
+            component.name = typeof(T).Name;
+            AssetDatabase.AddObjectToAsset(component, profile);
+            return component;
         }
 
         // ------------------------------------------------------------------------------- helpers
