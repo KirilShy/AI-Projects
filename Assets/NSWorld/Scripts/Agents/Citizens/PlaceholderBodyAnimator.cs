@@ -18,6 +18,14 @@ namespace NSWorld.Agents.Citizens
         [SerializeField] float bobFrequency = 4.4f;
         [SerializeField] float leanDegrees = 6.5f;
         [SerializeField] float smoothing = 9f;
+        [SerializeField] float legSwingDegrees = 30f;
+        [SerializeField] float armSwingDegrees = 24f;
+
+        [Header("Limbs (optional — a simple body just bobs)")]
+        public Transform LeftLeg;
+        public Transform RightLeg;
+        public Transform LeftArm;
+        public Transform RightArm;
 
         Vector3 _restLocalPosition;
         float _phase;
@@ -43,6 +51,19 @@ namespace NSWorld.Agents.Citizens
             float sway = Mathf.Sin(_phase) * 2.2f * _smoothedSpeed;
             transform.localRotation = Quaternion.Euler(
                 leanDegrees * _smoothedSpeed, 0f, sway);
+
+            // Gait: legs swing opposite each other, each arm opposite its leg. |sin| above peaks twice
+            // per cycle — once per footfall — so the limbs share its phase.
+            float stride = Mathf.Sin(_phase) * _smoothedSpeed;
+            Swing(LeftLeg, stride * legSwingDegrees);
+            Swing(RightLeg, -stride * legSwingDegrees);
+            Swing(LeftArm, -stride * armSwingDegrees);
+            Swing(RightArm, stride * armSwingDegrees);
+        }
+
+        static void Swing(Transform limb, float degrees)
+        {
+            if (limb != null) limb.localRotation = Quaternion.Euler(degrees, 0f, 0f);
         }
     }
 }

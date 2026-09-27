@@ -64,19 +64,35 @@ namespace NSWorld.Agents.Citizens
             return agent;
         }
 
+        static readonly Color[] SkinTones =
+        {
+            new Color(0.96f, 0.80f, 0.69f), new Color(0.90f, 0.72f, 0.58f), new Color(0.78f, 0.57f, 0.42f),
+            new Color(0.63f, 0.44f, 0.31f), new Color(0.45f, 0.30f, 0.21f), new Color(0.33f, 0.22f, 0.16f)
+        };
+
+        static readonly Color[] HairColours =
+        {
+            new Color(0.08f, 0.06f, 0.05f), new Color(0.22f, 0.14f, 0.08f), new Color(0.45f, 0.30f, 0.16f),
+            new Color(0.78f, 0.62f, 0.36f), new Color(0.62f, 0.62f, 0.64f), new Color(0.55f, 0.18f, 0.08f)
+        };
+
+        static readonly Color[] TrouserColours =
+        {
+            new Color(0.16f, 0.22f, 0.38f), new Color(0.10f, 0.10f, 0.12f), new Color(0.62f, 0.56f, 0.44f),
+            new Color(0.34f, 0.35f, 0.38f), new Color(0.22f, 0.28f, 0.22f)
+        };
+
+        /// <summary>
+        /// A stylised person: legs and arms on hip and shoulder pivots so the animator can swing them,
+        /// a torso, a head with hair, and shoes. Varied skin tone, hair, clothing and height so a crowd
+        /// reads as many people rather than one person copied.
+        /// </summary>
         void BuildBody(Transform root, AgentDefinition definition, int variantIndex)
         {
             var body = new GameObject("Body");
             body.transform.SetParent(root, false);
             body.transform.localPosition = Vector3.zero;
-            body.AddComponent<PlaceholderBodyAnimator>();
-
-            Color color = definition.bodyPalette != null && definition.bodyPalette.Length > 0
-                ? definition.bodyPalette[Mathf.Abs(variantIndex) % definition.bodyPalette.Length]
-                : new Color(0.3f, 0.4f, 0.6f);
-
-            float height = definition.height;
-            float radius = definition.radius;
+            var animator = body.AddComponent<PlaceholderBodyAnimator>();
 
             if (definition.bodyPrefab != null)
             {
@@ -85,26 +101,85 @@ namespace NSWorld.Agents.Citizens
                 return;
             }
 
-            Torso(body.transform, "Torso", new Vector3(0f, height * 0.5f, 0f),
-                new Vector3(radius * 1.9f, height * 0.42f, radius * 1.5f), Material(color));
+            var random = new System.Random(variantIndex * 7919 + 17);
+            Color shirt = definition.bodyPalette != null && definition.bodyPalette.Length > 0
+                ? definition.bodyPalette[random.Next(definition.bodyPalette.Length)]
+                : new Color(0.3f, 0.4f, 0.6f);
+            // Brighten and vary the palette a little so clothing is not all the same five swatches.
+            shirt = Color.Lerp(shirt, new Color((float)random.NextDouble(), (float)random.NextDouble(),
+                (float)random.NextDouble()), 0.35f);
+            Color skin = SkinTones[random.Next(SkinTones.Length)];
+            Color hair = HairColours[random.Next(HairColours.Length)];
+            Color trousers = TrouserColours[random.Next(TrouserColours.Length)];
+            Material shoeMaterial = Material(new Color(0.08f, 0.08f, 0.09f));
 
-            Torso(body.transform, "Legs", new Vector3(0f, height * 0.22f, 0f),
-                new Vector3(radius * 1.6f, height * 0.24f, radius * 1.35f),
-                Material(color * 0.55f));
+            float h = definition.height * (0.9f + (float)random.NextDouble() * 0.16f);
+            float hip = h * 0.52f;
+            float shoulder = h * 0.81f;
+            float legLength = hip - 0.06f;
+            float armLength = h * 0.37f;
 
-            Torso(body.transform, "Head", new Vector3(0f, height * 0.9f, 0f),
-                new Vector3(radius * 1.3f, radius * 1.35f, radius * 1.3f),
-                Material(new Color(0.72f, 0.61f, 0.53f)));
+            Transform Limb(string name, Vector3 pivot, float length, float thickness, Material material)
+            {
+                var joint = new GameObject(name).transform;
+                joint.SetParent(body.transform, false);
+                joint.localPosition = pivot;
+                Capsule(joint, "Mesh", new Vector3(0f, -length * 0.5f, 0f),
+                    new Vector3(thickness, length, thickness), material);
+                return joint;
+            }
 
-            // A small emissive visor: unmistakably "near-future", and it makes agents readable at
-            // night, when a plain body silhouette disappears entirely.
-            Torso(body.transform, "Visor", new Vector3(0f, height * 0.93f, radius * 0.62f),
-                new Vector3(radius * 1.1f, radius * 0.34f, radius * 0.25f),
-                Material(new Color(0.25f, 0.85f, 1f), new Color(0.25f, 0.85f, 1f) * 2.4f));
+            Material trouserMaterial = Material(trousers);
+            animator.LeftLeg = Limb("LeftLeg", new Vector3(-0.1f, hip, 0f), legLength, 0.15f, trouserMaterial);
+            animator.RightLeg = Limb("RightLeg", new Vector3(0.1f, hip, 0f), legLength, 0.15f, trouserMaterial);
+            foreach (Transform leg in new[] { animator.LeftLeg, animator.RightLeg })
+            {
+                GameObject shoe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                shoe.name = "Shoe";
+                shoe.transform.SetParent(leg, false);
+                shoe.transform.localPosition = new Vector3(0f, -legLength + 0.02f, 0.05f);
+                shoe.transform.localScale = new Vector3(0.12f, 0.08f, 0.26f);
+                shoe.GetComponent<Renderer>().sharedMaterial = shoeMaterial;
+                Object.DestroyImmediate(shoe.GetComponent<Collider>());
+            }
+
+            Material shirtMaterial = Material(shirt);
+            Capsule(body.transform, "Torso", new Vector3(0f, (hip + shoulder) * 0.5f + 0.02f, 0f),
+                new Vector3(0.38f, shoulder - hip + 0.22f, 0.24f), shirtMaterial);
+
+            animator.LeftArm = Limb("LeftArm", new Vector3(-0.23f, shoulder, 0f), armLength, 0.1f, shirtMaterial);
+            animator.RightArm = Limb("RightArm", new Vector3(0.23f, shoulder, 0f), armLength, 0.1f, shirtMaterial);
+            Material skinMaterial = Material(skin);
+            foreach (Transform arm in new[] { animator.LeftArm, animator.RightArm })
+                Sphere(arm, "Hand", new Vector3(0f, -armLength - 0.02f, 0f), 0.09f, skinMaterial);
+
+            Sphere(body.transform, "Neck", new Vector3(0f, shoulder + 0.05f, 0f), 0.11f, skinMaterial);
+            float headY = shoulder + 0.17f;
+            Sphere(body.transform, "Head", new Vector3(0f, headY, 0f), 0.23f, skinMaterial);
+
+            // Hair: a cap of the head sphere, sometimes longer at the back.
+            Material hairMaterial = Material(hair);
+            Sphere(body.transform, "Hair", new Vector3(0f, headY + 0.035f, -0.02f), 0.245f, hairMaterial)
+                .transform.localScale = new Vector3(0.245f, 0.2f, 0.25f);
+            if (random.NextDouble() < 0.4)
+                Capsule(body.transform, "LongHair", new Vector3(0f, headY - 0.08f, -0.08f),
+                    new Vector3(0.2f, 0.28f, 0.1f), hairMaterial);
+
+            // A small emissive visor on some: unmistakably near-future, and readable at night.
+            if (random.NextDouble() < 0.3)
+            {
+                Color glow = new Color(0.25f, 0.85f, 1f);
+                GameObject visor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                visor.name = "Visor";
+                visor.transform.SetParent(body.transform, false);
+                visor.transform.localPosition = new Vector3(0f, headY + 0.02f, 0.105f);
+                visor.transform.localScale = new Vector3(0.18f, 0.045f, 0.03f);
+                visor.GetComponent<Renderer>().sharedMaterial = Material(glow, glow * 2.4f);
+                Object.DestroyImmediate(visor.GetComponent<Collider>());
+            }
         }
 
-        static void Torso(Transform parent, string name, Vector3 localCenter, Vector3 size,
-            Material material)
+        static void Capsule(Transform parent, string name, Vector3 localCenter, Vector3 size, Material material)
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             go.name = name;
@@ -114,6 +189,18 @@ namespace NSWorld.Agents.Citizens
             go.transform.localScale = new Vector3(size.x, size.y * 0.5f, size.z);
             go.GetComponent<Renderer>().sharedMaterial = material;
             Object.DestroyImmediate(go.GetComponent<Collider>());
+        }
+
+        static GameObject Sphere(Transform parent, string name, Vector3 localCenter, float diameter, Material material)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localCenter;
+            go.transform.localScale = Vector3.one * diameter;
+            go.GetComponent<Renderer>().sharedMaterial = material;
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            return go;
         }
 
         Material Material(Color color, Color? emission = null)
