@@ -44,6 +44,8 @@ namespace NSWorld.World
         public float WorkSeconds;
         public string Description;
         public SimulationTime PostedAt;
+        /// <summary>Real time of posting — for grace windows measured against real-speed robots.</summary>
+        public float PostedRealTime;
         public SimulationTime CompletedAt;
         public EntityId Claimant;
         public string ClaimantName;
@@ -130,6 +132,7 @@ namespace NSWorld.World
                 WorkSeconds = workSeconds,
                 Description = description,
                 PostedAt = _context.Now,
+                PostedRealTime = Time.realtimeSinceStartup,
                 Completed = onCompleted
             };
 

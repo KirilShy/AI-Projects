@@ -128,6 +128,7 @@ namespace NSWorld.EditorTools
             AddSystem<CityServices>(root, "City Services");
             AddSystem<TrafficSystem>(root, "Traffic");
             AddSystem<RobotFleet>(root, "Robot Fleet");
+            AddSystem<LlmDispatcher>(root, "AI Dispatcher");
             AddSystem<RemoteDecisionService>(root, "AI Bridge");
 
             _ = districtGo;

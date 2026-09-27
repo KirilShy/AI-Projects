@@ -174,6 +174,11 @@ namespace NSWorld.Presentation
             return builder.ToString();
         }
 
+        // Written by the Robotics LLM dispatcher; read by key so the HUD does not depend on it.
+        const string AiStatusFact = "ai.dispatcher.status";
+        const string AiSummaryFact = "ai.dispatcher.summary";
+        const string AiReasonKey = "dispatch.reason";
+
         static readonly (TaskKind Kind, string Label)[] TaskRows =
         {
             (TaskKind.CleanLitter, "Litter"),
@@ -204,7 +209,8 @@ namespace NSWorld.Presentation
                 else counts[3]++;
             }
 
-            int rows = 1 + _fleetCounts.Count + TaskRows.Length + 1 + _tasks.RecentlyCompleted.Count;
+            int rows = 1 + _fleetCounts.Count + TaskRows.Length + 1 + _tasks.RecentlyCompleted.Count +
+                       (_context.World.TryGetFact(AiStatusFact, out string _) ? 3 : 0);
             float height = 40f + rows * 23f;
             GUILayout.BeginArea(new Rect(Screen.width - 382f, 12f, 370f, height), _panel);
             GUILayout.Label("NS ROBOTICS FLEET", _header);
@@ -221,6 +227,14 @@ namespace NSWorld.Presentation
                 float avg = _tasks.AverageResponseMinutes(kind);
                 GUILayout.Label($"{label,-14} open {_tasks.OpenCount(kind),3}   done {_tasks.CompletedCount(kind),4}" +
                                 (avg > 0f ? $"   avg {avg:0} min" : ""), _label);
+            }
+
+            if (_context.World.TryGetFact(AiStatusFact, out string aiStatus))
+            {
+                GUILayout.Space(2f);
+                GUILayout.Label(aiStatus, _label);
+                if (_context.World.TryGetFact(AiSummaryFact, out string aiSummary))
+                    GUILayout.Label($"“{aiSummary}”", _label);
             }
 
             if (_services != null)
@@ -284,6 +298,8 @@ namespace NSWorld.Presentation
             if (_selected.Kind == EntityKind.Robot)
             {
                 GUILayout.Label($"Type:  {_selected.Definition.archetypeName}", _label);
+                if (context.TryGet(AiReasonKey, out string reason))
+                    GUILayout.Label($"AI:    {reason}", _label);
             }
             else
             {

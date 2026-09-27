@@ -180,6 +180,8 @@ namespace NSWorld.Robotics
         protected override void OnEnd(bool interrupted)
         {
             if (_move.Status == ActionStatus.Running) _move.End(interrupted);
+            // The dispatcher's reason explains this job only; do not let it outlive it in the HUD.
+            Context.Clear(LlmDispatcher.ReasonKey);
             _body?.SetWorking(false);
             _body?.SetLidOpen(false);
             if (!_completed)

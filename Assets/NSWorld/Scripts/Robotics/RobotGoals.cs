@@ -43,6 +43,25 @@ namespace NSWorld.Robotics
             TaskBoard board = _brain.Board;
             if (board == null) return 0f;
 
+            // Finish what you started. A job in progress is claimed, so it is not among the open jobs
+            // scored below; without this the goal would score zero whenever nothing else was open and
+            // the robot would drop its job for patrol. Only an urgent recharge (1.6) outranks it.
+            if (context.Agent.Actions?.Current is ServiceTaskAction running && running.Task != null &&
+                running.Task.State == TaskState.Claimed && running.Task.Claimant == context.Agent.Id)
+                return 1.2f;
+
+            SimulationTask assigned = _brain.AssignedTask;
+            if (assigned != null)
+            {
+                if (assigned.State == TaskState.Open)
+                {
+                    _best = assigned;
+                    _bestScore = 1.3f; // above any bid, below an urgent recharge (1.6)
+                    return _bestScore;
+                }
+                _brain.ClearAssignment();
+            }
+
             float battery = context.Needs.Get(NeedType.Battery);
             IReadOnlyList<SimulationTask> open = board.Open;
             for (int i = 0; i < open.Count; i++)
@@ -50,6 +69,8 @@ namespace NSWorld.Robotics
                 SimulationTask task = open[i];
                 if (task.State != TaskState.Open || !_brain.CanDo(task.Kind)) continue;
                 if (context.Memory.TryRecall(FailedKey(task), out _)) continue;
+                // Fresh jobs belong to the dispatcher while it is online; bid only on what it leaves.
+                if (Time.realtimeSinceStartup - task.PostedRealTime < LlmDispatcher.FirstPickSeconds) continue;
 
                 float distance = Planar(context.Position, task.Location);
                 if (task.Kind == TaskKind.Deliver) distance += Planar(task.Location, task.Destination);
@@ -70,6 +91,10 @@ namespace NSWorld.Robotics
         {
             if (_best == null || _best.State != TaskState.Open) return false;
             plan.Add(_action.Configure(_best, _brain.Board, _brain.Body, _brain.Speed));
+
+            // Keep the dispatcher's reason only while doing the job it assigned.
+            if (_best == _brain.AssignedTask) _brain.ClearAssignment();
+            else context.Clear(LlmDispatcher.ReasonKey);
             return true;
         }
 

@@ -25,6 +25,9 @@ namespace NSWorld.Robotics
         public PointOfInterest HomeDock { get; set; }
         public float Speed { get; private set; } = 1.4f;
 
+        /// <summary>A job handed down by the dispatcher; outranks the robot's own bids until taken.</summary>
+        public SimulationTask AssignedTask { get; private set; }
+
         public void Configure(RobotRole robotRole, float speed)
         {
             role = robotRole;
@@ -47,6 +50,31 @@ namespace NSWorld.Robotics
             _goals.Add(new RechargeGoal(this));
             _goals.Add(new PatrolGoal(this));
         }
+
+        /// <summary>
+        /// Accepts a dispatcher assignment if this robot can actually do it and afford it, and makes
+        /// the robot reconsider at once. The dispatcher's word is advice that passes the same checks
+        /// as the robot's own bids — never an override of safety.
+        /// </summary>
+        public bool Assign(SimulationTask task, string reason)
+        {
+            if (_context == null || task == null || task.State != TaskState.Open || !CanDo(task.Kind)) return false;
+            // Picked up a job of its own while the dispatcher was thinking: the assignment is stale.
+            if (_context.Agent.Actions?.Current is ServiceTaskAction) return false;
+
+            Vector3 from = _context.Position;
+            from.y = task.Location.y;
+            float distance = Vector3.Distance(from, task.Location);
+            if (task.Kind == TaskKind.Deliver) distance += Vector3.Distance(task.Location, task.Destination);
+            if (!CanAfford(_context.Needs.Get(NeedType.Battery), distance, task.WorkSeconds)) return false;
+
+            AssignedTask = task;
+            _context.Set(LlmDispatcher.ReasonKey, reason);
+            GetComponent<Agent>().Reconsider();
+            return true;
+        }
+
+        public void ClearAssignment() => AssignedTask = null;
 
         public bool CanDo(TaskKind kind) => role switch
         {
