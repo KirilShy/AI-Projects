@@ -118,6 +118,8 @@ namespace NSWorld.Agents.Citizens
             float height = definition.height * (0.92f + (float)random.NextDouble() * 0.14f);
             instance.transform.localScale = prefab.transform.localScale * (height / ModelHeight);
             instance.transform.localPosition = Vector3.zero;
+            // The models face -Z; agents walk along +Z.
+            instance.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * prefab.transform.localRotation;
 
             var animation = instance.GetComponentInChildren<Animation>();
             if (animation == null) return true;
