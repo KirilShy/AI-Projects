@@ -141,7 +141,7 @@ namespace NSWorld.World
 
         void EnsureDefaults()
         {
-            if (sunColor == null || sunColor.colorKeys.Length == 0)
+            if (IsUnauthored(sunColor))
                 sunColor = BuildGradient(
                     (0.00f, new Color(0.20f, 0.26f, 0.45f)),
                     (0.26f, new Color(1.00f, 0.55f, 0.32f)),
@@ -151,7 +151,7 @@ namespace NSWorld.World
                     (0.82f, new Color(0.85f, 0.36f, 0.28f)),
                     (1.00f, new Color(0.20f, 0.26f, 0.45f)));
 
-            if (ambientColor == null || ambientColor.colorKeys.Length == 0)
+            if (IsUnauthored(ambientColor))
                 ambientColor = BuildGradient(
                     (0.00f, new Color(0.08f, 0.11f, 0.22f)),
                     (0.28f, new Color(0.35f, 0.34f, 0.42f)),
@@ -159,13 +159,26 @@ namespace NSWorld.World
                     (0.80f, new Color(0.32f, 0.30f, 0.40f)),
                     (1.00f, new Color(0.08f, 0.11f, 0.22f)));
 
-            if (fogColor == null || fogColor.colorKeys.Length == 0)
+            if (IsUnauthored(fogColor))
                 fogColor = BuildGradient(
                     (0.00f, new Color(0.05f, 0.07f, 0.14f)),
                     (0.27f, new Color(0.48f, 0.38f, 0.40f)),
                     (0.50f, new Color(0.66f, 0.73f, 0.82f)),
                     (0.80f, new Color(0.38f, 0.29f, 0.34f)),
                     (1.00f, new Color(0.05f, 0.07f, 0.14f)));
+        }
+
+        /// <summary>
+        /// Unity initialises every serialized Gradient to plain white rather than null, so "empty"
+        /// is not a usable test: an all-white gradient means nobody authored it.
+        /// </summary>
+        static bool IsUnauthored(Gradient gradient)
+        {
+            if (gradient == null) return true;
+            GradientColorKey[] keys = gradient.colorKeys;
+            for (int i = 0; i < keys.Length; i++)
+                if (keys[i].color != Color.white) return false;
+            return true;
         }
 
         static Gradient BuildGradient(params (float time, Color color)[] stops)
