@@ -50,6 +50,7 @@ namespace NSWorld.World.Generation
         }
 
         public DistrictLayout Layout => _layout;
+        public MaterialLibrary Materials => _materials;
         public IReadOnlyList<PointOfInterest> PointsOfInterest => _pointsOfInterest;
 
         public void Initialize(SimulationContext context)

@@ -115,6 +115,7 @@ namespace NSWorld.EditorTools
             GameObject districtGo = AddSystem<CityDistrictGenerator>(root, "District",
                 out CityDistrictGenerator generator);
             generator.Definition = district;
+            AddSystem<DistrictSurroundings>(root, "Surroundings");
 
             AddSystem<DayNightCycle>(root, "DayNight", out DayNightCycle dayNight);
             SetPrivateField(dayNight, "sun", sun);
