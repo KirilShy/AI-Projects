@@ -233,8 +233,20 @@ namespace NSWorld.World.Generation
                 if (i > 0)
                     Crosswalk(node, "Cross_W", new Vector2(x - offset, z), new Vector2(cw, span));
 
+                // Directions traffic can arrive from, travelling along d (only where a road leads in).
+                var approaches = new List<Vector3>(4);
+                if (j < definition.blocksZ) approaches.Add(Vector3.back);
+                if (j > 0) approaches.Add(Vector3.forward);
+                if (i < definition.blocksX) approaches.Add(Vector3.left);
+                if (i > 0) approaches.Add(Vector3.right);
+
+                var center = new Vector3(x, 0f, z);
+                foreach (Vector3 d in approaches) StopLine(node, center, d);
+
+                // Offsetting each junction by the travel time from its neighbour gives a green wave:
+                // a car that gets a green tends to keep getting them.
                 TrafficSignalController controller = definition.generateTrafficSignals
-                    ? BuildTrafficSignals(node, new Vector3(x, 0f, z), i * 3 + j)
+                    ? BuildTrafficSignals(node, center, i + j, approaches)
                     : null;
 
                 _layout.Intersections.Add(new IntersectionNode(new Vector3(x, 0f, z), w, controller));
@@ -269,37 +281,63 @@ namespace NSWorld.World.Generation
             }
         }
 
-        TrafficSignalController BuildTrafficSignals(Transform parent, Vector3 center, int index)
+        /// <summary>A white stop line across the lane that arrives travelling along <paramref name="d"/>.</summary>
+        void StopLine(Transform parent, Vector3 center, Vector3 d)
+        {
+            float w = definition.roadWidth;
+            Vector3 right = new Vector3(d.z, 0f, -d.x);
+            Vector3 position = center - d * (w * 0.5f + definition.crosswalkWidth + 0.35f) + right * (w * 0.25f);
+            Vector2 size = Mathf.Abs(d.z) > 0.5f ? new Vector2(w * 0.46f, 0.4f) : new Vector2(0.4f, w * 0.46f);
+            PrimitiveFactory.Slab(parent, "StopLine", new Vector2(position.x, position.z), size,
+                RoadTopY + 0.02f, 0.05f, _materials.RoadMarking, walkable: false, collider: false);
+        }
+
+        TrafficSignalController BuildTrafficSignals(Transform parent, Vector3 center, int waveIndex,
+            List<Vector3> approaches)
         {
             var controllerGo = PrimitiveFactory.Empty(parent, "SignalController");
             var controller = controllerGo.AddComponent<TrafficSignalController>();
-            // Neighbouring intersections are offset so the district does not blink in unison.
-            controller.SetPhaseOffset(index * 4.5f);
+            controller.SetPhaseOffset(waveIndex * 6.5f);
 
-            float corner = definition.roadWidth * 0.5f + 1.3f;
-            controller.RegisterSignal(BuildSignalPost(controllerGo.transform,
-                center + new Vector3(corner, 0f, corner), SignalApproach.NorthSouth));
-            controller.RegisterSignal(BuildSignalPost(controllerGo.transform,
-                center + new Vector3(-corner, 0f, -corner), SignalApproach.EastWest));
+            float w = definition.roadWidth;
+            float setback = w * 0.5f + definition.crosswalkWidth + 0.6f;
+            float kerb = w * 0.5f + 1.1f;
+
+            // One signal per approach, on the driver's near-right corner, head over the lane.
+            foreach (Vector3 d in approaches)
+            {
+                Vector3 right = new Vector3(d.z, 0f, -d.x);
+                Vector3 basePosition = center - d * setback + right * kerb;
+                SignalApproach approach = Mathf.Abs(d.z) > 0.5f ? SignalApproach.NorthSouth : SignalApproach.EastWest;
+                controller.RegisterSignal(BuildSignalPost(controllerGo.transform, basePosition, -d, approach,
+                    kerb - w * 0.25f));
+            }
 
             return controller;
         }
 
-        TrafficSignal BuildSignalPost(Transform parent, Vector3 basePosition, SignalApproach approach)
+        TrafficSignal BuildSignalPost(Transform parent, Vector3 basePosition, Vector3 facing,
+            SignalApproach approach, float armLength)
         {
-            var post = PrimitiveFactory.Empty(parent, $"Signal_{approach}", basePosition);
-            const float postHeight = 3.6f;
+            var post = PrimitiveFactory.Empty(parent, $"Signal_{approach}", basePosition + Vector3.up * PavementTopY);
+            // Local +z faces the drivers; local +x points from the kerb out over their lane.
+            post.transform.localRotation = Quaternion.LookRotation(facing, Vector3.up);
+            const float postHeight = 5.4f;
 
             PrimitiveFactory.Cylinder(post.transform, "Pole",
-                new Vector3(0f, postHeight * 0.5f, 0f), 0.08f, postHeight, _materials.Metal, false);
+                new Vector3(0f, postHeight * 0.5f, 0f), 0.11f, postHeight, _materials.Metal, false, collider: true);
+            PrimitiveFactory.Box(post.transform, "Arm", new Vector3(armLength * 0.5f, postHeight - 0.2f, 0f),
+                new Vector3(armLength, 0.14f, 0.14f), _materials.Metal, false, collider: false);
 
-            var housingCenter = new Vector3(0f, postHeight + 0.45f, 0f);
+            var housingCenter = new Vector3(armLength, postHeight - 1.05f, 0f);
             PrimitiveFactory.Box(post.transform, "Housing", housingCenter,
-                new Vector3(0.34f, 1.05f, 0.28f), _materials.SignalLamp, false, collider: false);
+                new Vector3(0.48f, 1.3f, 0.34f), _materials.SignalLamp, false, collider: false);
+            PrimitiveFactory.Box(post.transform, "Backplate", housingCenter + new Vector3(0f, 0f, -0.2f),
+                new Vector3(0.8f, 1.6f, 0.04f), _materials.SignalLamp, false, collider: false);
 
-            Renderer red = Lamp(post.transform, "Red", housingCenter + new Vector3(0f, 0.33f, 0.16f));
-            Renderer amber = Lamp(post.transform, "Amber", housingCenter + new Vector3(0f, 0f, 0.16f));
-            Renderer green = Lamp(post.transform, "Green", housingCenter + new Vector3(0f, -0.33f, 0.16f));
+            Renderer red = Lamp(post.transform, "Red", housingCenter + new Vector3(0f, 0.4f, 0.18f));
+            Renderer amber = Lamp(post.transform, "Amber", housingCenter + new Vector3(0f, 0f, 0.18f));
+            Renderer green = Lamp(post.transform, "Green", housingCenter + new Vector3(0f, -0.4f, 0.18f));
 
             var signal = post.AddComponent<TrafficSignal>();
             signal.Configure(approach, red, amber, green);
@@ -309,7 +347,7 @@ namespace NSWorld.World.Generation
         Renderer Lamp(Transform parent, string name, Vector3 localCenter)
         {
             GameObject lamp = PrimitiveFactory.Box(parent, name, localCenter,
-                new Vector3(0.18f, 0.18f, 0.06f),
+                new Vector3(0.28f, 0.28f, 0.06f),
                 _materials.Create($"Lamp_{name}", Color.black, 0.2f, 0.7f, Color.black),
                 false, collider: false);
             return lamp.GetComponent<Renderer>();

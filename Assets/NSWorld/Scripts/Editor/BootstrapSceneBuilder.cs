@@ -5,6 +5,7 @@ using NSWorld.Bridge;
 using NSWorld.Core;
 using NSWorld.Navigation;
 using NSWorld.Presentation;
+using NSWorld.Vehicles;
 using NSWorld.World;
 using NSWorld.World.Generation;
 using UnityEditor;
@@ -122,6 +123,7 @@ namespace NSWorld.EditorTools
             SetPrivateField(spawner, "citizenDefinition", citizen);
             SetPrivateField(spawner, "defaultSchedule", schedule);
 
+            AddSystem<TrafficSystem>(root, "Traffic");
             AddSystem<RemoteDecisionService>(root, "AI Bridge");
 
             _ = districtGo;

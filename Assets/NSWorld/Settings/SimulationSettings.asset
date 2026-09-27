@@ -18,7 +18,7 @@ MonoBehaviour:
   citizenCount: 120
   cleanerBotCount: 0
   deliveryBotCount: 0
-  vehicleCount: 0
+  vehicleCount: 80
   showHud: 1
   drawAgentGizmos: 1
   logSystemStartup: 1

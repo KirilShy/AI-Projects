@@ -87,14 +87,16 @@ namespace NSWorld.World
     /// Python-controlled policy plugs in for Phase 3/5 without restructuring anything.
     /// </summary>
     [AddComponentMenu("NS World/World/Traffic Signal Controller")]
-    public sealed class TrafficSignalController : MonoBehaviour, ISimulationTickable
+    public sealed class TrafficSignalController : MonoBehaviour
     {
         [SerializeField] List<TrafficSignal> signals = new List<TrafficSignal>();
 
-        [Header("Phase durations (simulated seconds)")]
-        [SerializeField] float greenSeconds = 22f;
+        // Real seconds, not simulated: vehicles and pedestrians move at real-world speed while the
+        // clock runs many times faster, so signals timed on the sim clock would strobe.
+        [Header("Phase durations (real seconds)")]
+        [SerializeField] float greenSeconds = 16f;
         [SerializeField] float amberSeconds = 3f;
-        [SerializeField] float allRedSeconds = 1.5f;
+        [SerializeField] float allRedSeconds = 2f;
         [Tooltip("Offset so neighbouring intersections do not switch in lockstep.")]
         [SerializeField] float phaseOffsetSeconds;
 
@@ -104,18 +106,43 @@ namespace NSWorld.World
         Phase _phase = Phase.NorthSouthGreen;
         float _phaseTimer;
 
-        public TickGroup TickGroup => TickGroup.Fast;
-
         void Start()
         {
             _context = SimulationContext.Current;
             if (signals.Count == 0) signals.AddRange(GetComponentsInChildren<TrafficSignal>());
             _phaseTimer = -phaseOffsetSeconds;
-            _context?.RegisterTickable(this);
             ApplyPhase();
         }
 
-        void OnDestroy() => _context?.UnregisterTickable(this);
+        void Update()
+        {
+            if (_context != null && _context.Clock.Paused) return;
+
+            _phaseTimer += Time.deltaTime;
+            if (_phaseTimer < CurrentPhaseDuration()) return;
+
+            _phaseTimer = 0f;
+            _phase = (Phase)(((int)_phase + 1) % 6);
+            ApplyPhase();
+        }
+
+        /// <summary>The light currently shown to traffic arriving along <paramref name="approach"/>.</summary>
+        public SignalState StateFor(SignalApproach approach) => approach switch
+        {
+            SignalApproach.NorthSouth => _phase switch
+            {
+                Phase.NorthSouthGreen => SignalState.Green,
+                Phase.NorthSouthAmber => SignalState.Amber,
+                _ => SignalState.Red
+            },
+            SignalApproach.EastWest => _phase switch
+            {
+                Phase.EastWestGreen => SignalState.Green,
+                Phase.EastWestAmber => SignalState.Amber,
+                _ => SignalState.Red
+            },
+            _ => _phase == Phase.EastWestGreen ? SignalState.Green : SignalState.Red
+        };
 
         public void RegisterSignal(TrafficSignal signal)
         {
@@ -131,16 +158,6 @@ namespace NSWorld.World
 
         public void SetPhaseOffset(float seconds) => phaseOffsetSeconds = seconds;
 
-        public void OnSimulationTick(SimulationTickContext context)
-        {
-            _phaseTimer += context.DeltaSeconds;
-            if (_phaseTimer < CurrentPhaseDuration()) return;
-
-            _phaseTimer = 0f;
-            _phase = (Phase)(((int)_phase + 1) % 6);
-            ApplyPhase();
-        }
-
         float CurrentPhaseDuration() => _phase switch
         {
             Phase.NorthSouthGreen => greenSeconds,
@@ -152,20 +169,10 @@ namespace NSWorld.World
 
         void ApplyPhase()
         {
-            SignalState northSouth = _phase switch
-            {
-                Phase.NorthSouthGreen => SignalState.Green,
-                Phase.NorthSouthAmber => SignalState.Amber,
-                _ => SignalState.Red
-            };
-            SignalState eastWest = _phase switch
-            {
-                Phase.EastWestGreen => SignalState.Green,
-                Phase.EastWestAmber => SignalState.Amber,
-                _ => SignalState.Red
-            };
+            SignalState northSouth = StateFor(SignalApproach.NorthSouth);
+            SignalState eastWest = StateFor(SignalApproach.EastWest);
             // Pedestrians cross the road that is stopped: they walk during the *other* axis's green.
-            SignalState pedestrian = _phase == Phase.EastWestGreen ? SignalState.Green : SignalState.Red;
+            SignalState pedestrian = StateFor(SignalApproach.Pedestrian);
 
             for (int i = 0; i < signals.Count; i++)
             {

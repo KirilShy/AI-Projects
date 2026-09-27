@@ -10,7 +10,8 @@
         "NSWorld.Bridge",
         "Unity.AI.Navigation",
         "Unity.RenderPipelines.Core.Runtime",
-        "Unity.RenderPipelines.Universal.Runtime"
+        "Unity.RenderPipelines.Universal.Runtime",
+        "NSWorld.Vehicles"
     ],
     "includePlatforms": [
         "Editor"
