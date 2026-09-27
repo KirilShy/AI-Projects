@@ -1,6 +1,8 @@
 using System;
 using NSWorld.Core;
 using UnityEngine;
+// Newer Unity 6 releases also define UnityEngine.EntityId; ours is the simulation identity.
+using EntityId = NSWorld.Core.EntityId;
 
 namespace NSWorld.World
 {
