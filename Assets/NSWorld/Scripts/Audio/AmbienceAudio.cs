@@ -13,9 +13,9 @@ namespace NSWorld.Audio
     /// </summary>
     internal sealed class AmbienceAudio
     {
-        const float RumbleLevel = 0.3f;
-        const float WindLow = 0.035f;
-        const float WindHigh = 0.2f;
+        const float RumbleLevel = 0.13f;
+        const float WindLow = 0.01f;
+        const float WindHigh = 0.05f;
         const float CricketLevel = 0.06f;
 
         readonly AudioSource _rumble;

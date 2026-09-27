@@ -99,6 +99,9 @@ namespace NSWorld.Vehicles
             var body = new GameObject("Body").transform;
             body.SetParent(root, false);
 
+            VehicleBody? model = TryBuildModel(root, body, type);
+            if (model.HasValue) return model.Value;
+
             Color paint = PaintPalette[_random.Next(PaintPalette.Length)];
             return type switch
             {
@@ -110,6 +113,113 @@ namespace NSWorld.Vehicles
                 VehicleType.Truck => BuildTruck(root, body, paint),
                 _ => BuildCar(root, body, type, paint, 4.6f, 1.85f, 0.62f, 0.28f, 2.5f, 1.5f, 0.52f, -0.2f, 0.33f)
             };
+        }
+
+        // -------------------------------------------------------------------------- model vehicles
+
+        // Kenney Car Kit models (CC0) in Resources/Cars. Each type draws from a few models so traffic
+        // mixes in police cars, ambulances, delivery vans and bin lorries. Buses have no model and
+        // keep the built one.
+        static readonly Dictionary<VehicleType, string[]> ModelNames = new Dictionary<VehicleType, string[]>
+        {
+            { VehicleType.Sedan, new[] { "sedan", "sedan", "sedan-sports", "police" } },
+            { VehicleType.Hatchback, new[] { "hatchback-sports" } },
+            { VehicleType.Suv, new[] { "suv", "suv-luxury" } },
+            { VehicleType.Taxi, new[] { "taxi" } },
+            { VehicleType.Van, new[] { "van", "van", "delivery", "ambulance" } },
+            { VehicleType.Truck, new[] { "truck", "truck-flat", "garbage-truck", "firetruck" } }
+        };
+
+        // Footprint the traffic model plans with (length, width), matching the built vehicles.
+        static readonly Dictionary<VehicleType, Vector2> Footprints = new Dictionary<VehicleType, Vector2>
+        {
+            { VehicleType.Sedan, new Vector2(4.6f, 1.85f) },
+            { VehicleType.Hatchback, new Vector2(3.95f, 1.78f) },
+            { VehicleType.Suv, new Vector2(4.8f, 1.98f) },
+            { VehicleType.Taxi, new Vector2(4.6f, 1.85f) },
+            { VehicleType.Van, new Vector2(5.1f, 2f) },
+            { VehicleType.Truck, new Vector2(7.2f, 2.3f) }
+        };
+
+        static readonly Dictionary<string, GameObject> Models = new Dictionary<string, GameObject>();
+
+        static GameObject LoadModel(string name)
+        {
+            if (!Models.TryGetValue(name, out GameObject prefab))
+                Models[name] = prefab = Resources.Load<GameObject>("Cars/" + name);
+            return prefab;
+        }
+
+        VehicleBody? TryBuildModel(Transform root, Transform body, VehicleType type)
+        {
+            if (!ModelNames.TryGetValue(type, out string[] names)) return null;
+            GameObject prefab = LoadModel(names[_random.Next(names.Length)]);
+            if (prefab == null) return null;
+
+            GameObject model = Object.Instantiate(prefab, body, false);
+            model.name = "Model";
+            Bounds bounds = LocalBounds(model.transform);
+
+            // Stretch to the planned footprint; height follows width so the chunky kit proportions
+            // stay close to a real car's.
+            Vector2 footprint = Footprints[type];
+            float sx = footprint.y / bounds.size.x, sz = footprint.x / bounds.size.z, sy = sx * 1.05f;
+            model.transform.localScale = new Vector3(sx, sy, sz);
+            model.transform.localPosition = new Vector3(-bounds.center.x * sx, -bounds.min.y * sy, -bounds.center.z * sz);
+
+            // Wheels are lifted out of the stretched model into pivots the Vehicle spins, scaled
+            // uniformly so they stay round.
+            var wheelParts = new List<Transform>(4);
+            foreach (Transform child in model.transform)
+                if (child.name.StartsWith("wheel")) wheelParts.Add(child);
+
+            var wheels = new List<Transform>(wheelParts.Count);
+            float radius = 0.3f;
+            Quaternion pivotRotation = Quaternion.Euler(0f, 0f, 90f);
+            foreach (Transform wheel in wheelParts)
+            {
+                radius = (wheel.localPosition.y - bounds.min.y) * sy;
+                var pivot = new GameObject("Wheel").transform;
+                pivot.SetParent(body, false);
+                pivot.localPosition = model.transform.localPosition + Vector3.Scale(wheel.localPosition, model.transform.localScale);
+                pivot.localRotation = pivotRotation;
+
+                Quaternion original = wheel.localRotation;
+                Vector3 scale = wheel.localScale * sy;
+                wheel.SetParent(pivot, false);
+                wheel.localPosition = Vector3.zero;
+                wheel.localRotation = Quaternion.Inverse(pivotRotation) * original;
+                wheel.localScale = scale;
+                wheels.Add(pivot);
+            }
+
+            float height = bounds.size.y * sy;
+            AddHeadlights(body, footprint.y * 0.9f, footprint.x, height * 0.36f);
+            Renderer[] brakes = AddTaillights(body, footprint.y * 0.9f, footprint.x, height * 0.4f);
+            AddCollider(root, new Vector3(footprint.y, height, footprint.x));
+            return new VehicleBody(type, footprint.x, wheels.ToArray(), radius, brakes);
+        }
+
+        static Bounds LocalBounds(Transform model)
+        {
+            Matrix4x4 toModel = model.worldToLocalMatrix;
+            bool any = false;
+            var bounds = new Bounds();
+            foreach (MeshFilter filter in model.GetComponentsInChildren<MeshFilter>())
+            {
+                if (filter.sharedMesh == null) continue;
+                Matrix4x4 m = toModel * filter.transform.localToWorldMatrix;
+                Bounds mb = filter.sharedMesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = mb.center + Vector3.Scale(mb.extents,
+                        new Vector3((i & 1) == 0 ? -1f : 1f, (i & 2) == 0 ? -1f : 1f, (i & 4) == 0 ? -1f : 1f));
+                    Vector3 p = m.MultiplyPoint3x4(corner);
+                    if (!any) { bounds = new Bounds(p, Vector3.zero); any = true; }
+                    else bounds.Encapsulate(p);
+                }
+            }
+            return bounds;
         }
 
         // ------------------------------------------------------------------------------ vehicles

@@ -302,7 +302,7 @@ namespace NSWorld.Audio
 
             float roll = Mathf.Clamp01(speed / 15f);
             voice.Tyres.pitch = (0.75f + 0.45f * roll) * voice.Doppler;
-            voice.Tyres.volume = Mathf.Clamp01(0.24f * Mathf.Pow(roll, 1.4f) * voice.TyreLoudness * gain);
+            voice.Tyres.volume = Mathf.Clamp01(0.12f * Mathf.Pow(roll, 1.4f) * voice.TyreLoudness * gain);
 
             if (alive && !env.Paused && !voice.Releasing) UpdateEvents(voice, speed, position, env);
         }
