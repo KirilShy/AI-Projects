@@ -142,8 +142,9 @@ namespace NSWorld.World.Generation
             {
                 float x = RoadX(i);
                 // A 5 mm lift on one axis prevents coplanar z-fighting where the two grids overlap.
-                PrimitiveFactory.Slab(roads, $"Road_NS_{i}", new Vector2(x, 0f), new Vector2(w, total.y),
-                    RoadTopY + 0.005f, SlabThickness, _materials.Road, walkable: false);
+                GameObject roadNS = PrimitiveFactory.Slab(roads, $"Road_NS_{i}", new Vector2(x, 0f),
+                    new Vector2(w, total.y), RoadTopY + 0.005f, SlabThickness, _materials.Road, walkable: false);
+                ExcludeFromNavMesh(roadNS);
 
                 _layout.Roads.Add(new RoadSegment(RoadAxis.NorthSouth,
                     new Vector3(x, 0f, -total.y * 0.5f), new Vector3(x, 0f, total.y * 0.5f), w));
@@ -154,14 +155,29 @@ namespace NSWorld.World.Generation
             for (int j = 0; j <= definition.blocksZ; j++)
             {
                 float z = RoadZ(j);
-                PrimitiveFactory.Slab(roads, $"Road_EW_{j}", new Vector2(0f, z), new Vector2(total.x, w),
-                    RoadTopY, SlabThickness, _materials.Road, walkable: false);
+                GameObject roadEW = PrimitiveFactory.Slab(roads, $"Road_EW_{j}", new Vector2(0f, z),
+                    new Vector2(total.x, w), RoadTopY, SlabThickness, _materials.Road, walkable: false);
+                ExcludeFromNavMesh(roadEW);
 
                 _layout.Roads.Add(new RoadSegment(RoadAxis.EastWest,
                     new Vector3(-total.x * 0.5f, 0f, z), new Vector3(total.x * 0.5f, 0f, z), w));
 
                 BuildLaneMarkings(roads, RoadAxis.EastWest, z, total.x);
             }
+        }
+
+        /// <summary>
+        /// Leaves a road out of the pedestrian NavMesh altogether rather than marking it Not Walkable.
+        /// A crossing lies a few centimetres above the tarmac — inside one voxel — and when walkable
+        /// and non-walkable sources share a voxel, non-walkable wins: every zebra was baked out and
+        /// every block was an island. With roads absent, crossings are the only bridges between
+        /// pavements, which is exactly the rule pedestrians should follow.
+        /// </summary>
+        static void ExcludeFromNavMesh(GameObject go)
+        {
+            var modifier = go.GetComponent<NavMeshModifier>();
+            if (modifier == null) modifier = go.AddComponent<NavMeshModifier>();
+            modifier.ignoreFromBuild = true;
         }
 
         /// <summary>Dashed centre line, skipped inside intersection squares.</summary>
@@ -184,14 +200,15 @@ namespace NSWorld.World.Generation
                     ? new Vector2(0.3f, dashLength)
                     : new Vector2(dashLength, 0.3f);
 
-                PrimitiveFactory.Slab(markings, "Dash", center, size, RoadTopY + 0.02f, 0.05f,
-                    _materials.RoadMarking, walkable: false, collider: false);
+                ExcludeFromNavMesh(PrimitiveFactory.Slab(markings, "Dash", center, size, RoadTopY + 0.02f, 0.05f,
+                    _materials.RoadMarking, walkable: false, collider: false));
             }
         }
 
         bool IsInsideIntersection(RoadAxis axis, float along)
         {
-            float half = definition.roadWidth * 0.5f + 1f;
+            // The junction box plus its crossings and stop lines: no centre-line paint over a zebra.
+            float half = definition.roadWidth * 0.5f + definition.crosswalkWidth + 1.2f;
             if (axis == RoadAxis.NorthSouth)
             {
                 for (int j = 0; j <= definition.blocksZ; j++)
@@ -288,8 +305,8 @@ namespace NSWorld.World.Generation
             Vector3 right = new Vector3(d.z, 0f, -d.x);
             Vector3 position = center - d * (w * 0.5f + definition.crosswalkWidth + 0.35f) + right * (w * 0.25f);
             Vector2 size = Mathf.Abs(d.z) > 0.5f ? new Vector2(w * 0.46f, 0.4f) : new Vector2(0.4f, w * 0.46f);
-            PrimitiveFactory.Slab(parent, "StopLine", new Vector2(position.x, position.z), size,
-                RoadTopY + 0.02f, 0.05f, _materials.RoadMarking, walkable: false, collider: false);
+            ExcludeFromNavMesh(PrimitiveFactory.Slab(parent, "StopLine", new Vector2(position.x, position.z), size,
+                RoadTopY + 0.02f, 0.05f, _materials.RoadMarking, walkable: false, collider: false));
         }
 
         TrafficSignalController BuildTrafficSignals(Transform parent, Vector3 center, int waveIndex,

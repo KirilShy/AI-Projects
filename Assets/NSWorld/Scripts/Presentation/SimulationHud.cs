@@ -24,6 +24,8 @@ namespace NSWorld.Presentation
 
         SimulationContext _context;
         SimulationCameraRig _rig;
+        TaskBoard _tasks;
+        CityServices _services;
         Agent _selected;
         GUIStyle _panel;
         GUIStyle _header;
@@ -36,6 +38,8 @@ namespace NSWorld.Presentation
         {
             _context = context;
             context.TryGetService(out _rig);
+            context.TryGetService(out _tasks);
+            context.TryGetService(out _services);
 
             SimulationSettings settings = context.GetService<SimulationSettings>();
             if (settings != null) visible = settings.showHud;
@@ -72,6 +76,7 @@ namespace NSWorld.Presentation
             EnsureStyles();
 
             DrawWorldPanel();
+            if (_tasks != null) DrawFleetPanel();
             if (_selected != null) DrawAgentPanel();
             DrawHelp();
         }
@@ -153,6 +158,84 @@ namespace NSWorld.Presentation
             return builder.ToString();
         }
 
+        static readonly (TaskKind Kind, string Label)[] TaskRows =
+        {
+            (TaskKind.CleanLitter, "Litter"),
+            (TaskKind.EmptyBin, "Bins"),
+            (TaskKind.RepairStreetLight, "Street lights"),
+            (TaskKind.Deliver, "Deliveries")
+        };
+
+        readonly Dictionary<string, int[]> _fleetCounts = new Dictionary<string, int[]>();
+
+        /// <summary>
+        /// The robot fleet at a glance: who is on a job, charging or standing by; the job board by
+        /// kind with response times; the state of the streets; and the last few completed jobs.
+        /// </summary>
+        void DrawFleetPanel()
+        {
+            _fleetCounts.Clear();
+            IReadOnlyList<ISimulationEntity> robots = _context.World.Entities.All(EntityKind.Robot);
+            for (int i = 0; i < robots.Count; i++)
+            {
+                if (robots[i] is not Agent robot || robot.Definition == null) continue;
+                string role = robot.Definition.archetypeName;
+                if (!_fleetCounts.TryGetValue(role, out int[] counts)) _fleetCounts[role] = counts = new int[4];
+                counts[0]++;
+                string goal = robot.CurrentGoal?.Id;
+                if (goal == "robot:service") counts[1]++;
+                else if (goal == "robot:recharge") counts[2]++;
+                else counts[3]++;
+            }
+
+            float height = 164f + _fleetCounts.Count * 18f + _tasks.RecentlyCompleted.Count * 18f;
+            GUILayout.BeginArea(new Rect(Screen.width - 382f, 12f, 370f, height), _panel);
+            GUILayout.Label("NS ROBOTICS FLEET", _header);
+
+            foreach (KeyValuePair<string, int[]> pair in _fleetCounts)
+            {
+                int[] c = pair.Value;
+                GUILayout.Label($"{pair.Key,-13} {c[0],2}   on job {c[1],2} · charging {c[2],2} · standby {c[3],2}", _label);
+            }
+
+            GUILayout.Space(4f);
+            foreach ((TaskKind kind, string label) in TaskRows)
+            {
+                float avg = _tasks.AverageResponseMinutes(kind);
+                GUILayout.Label($"{label,-14} open {_tasks.OpenCount(kind),3}   done {_tasks.CompletedCount(kind),4}" +
+                                (avg > 0f ? $"   avg {avg:0} min" : ""), _label);
+            }
+
+            if (_services != null)
+            {
+                GUILayout.Space(2f);
+                GUILayout.Label($"Streets: litter {_services.LitterCount} · full bins {_services.BinsNeedingService} · " +
+                                $"lights out {_services.BrokenLights}", _label);
+            }
+
+            IReadOnlyList<SimulationTask> recent = _tasks.RecentlyCompleted;
+            if (recent.Count > 0)
+            {
+                GUILayout.Space(4f);
+                for (int i = recent.Count - 1; i >= 0; i--)
+                {
+                    SimulationTask task = recent[i];
+                    double minutes = (task.CompletedAt - task.PostedAt) / 60.0;
+                    GUILayout.Label($"✓ {task.CompletedAt.ToClockString()}  {task.ClaimantName}  " +
+                                    $"{ShortLabel(task.Kind)} ({minutes:0} min)", _label);
+                }
+            }
+            GUILayout.EndArea();
+        }
+
+        static string ShortLabel(TaskKind kind) => kind switch
+        {
+            TaskKind.CleanLitter => "picked up litter",
+            TaskKind.EmptyBin => "emptied a bin",
+            TaskKind.RepairStreetLight => "fixed a street light",
+            _ => "delivered a parcel"
+        };
+
         void DrawAgentPanel()
         {
             AgentContext context = _selected.Context;
@@ -169,9 +252,16 @@ namespace NSWorld.Presentation
             GUILayout.Label($"Goal:  {_selected.CurrentGoal?.Describe(context) ?? "idle"}", _label);
             GUILayout.Label($"Why:   {_selected.CurrentRationale}", _label);
             GUILayout.Label($"Action:{_selected.Actions?.Current?.Name ?? "—"}", _label);
-            GUILayout.Label($"Home:  {(context.Home != null ? context.Home.DisplayName : "none")}", _label);
-            GUILayout.Label($"Work:  {(context.Workplace != null ? context.Workplace.DisplayName : "none")}",
-                _label);
+            if (_selected.Kind == EntityKind.Robot)
+            {
+                GUILayout.Label($"Type:  {_selected.Definition.archetypeName}", _label);
+            }
+            else
+            {
+                GUILayout.Label($"Home:  {(context.Home != null ? context.Home.DisplayName : "none")}", _label);
+                GUILayout.Label($"Work:  {(context.Workplace != null ? context.Workplace.DisplayName : "none")}",
+                    _label);
+            }
 
             GUILayout.Space(6f);
             IReadOnlyList<NeedType> needs = context.Needs.Tracked;

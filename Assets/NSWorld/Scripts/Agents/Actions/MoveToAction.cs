@@ -13,8 +13,13 @@ namespace NSWorld.Agents
     /// </summary>
     public sealed class MoveToAction : AgentAction
     {
-        /// <summary>Simulated seconds of near-zero progress before the move is abandoned.</summary>
-        const float StuckTimeoutSeconds = 25f;
+        /// <summary>
+        /// Real seconds of near-zero progress before the move is abandoned. Real, not simulated:
+        /// bodies move at real-world speed while the clock runs far faster, so measured per simulated
+        /// second every walker looks stationary and was declared stuck within half a second.
+        /// </summary>
+        const float StuckTimeoutRealSeconds = 6f;
+        const float StuckSampleRealSeconds = 0.5f;
 
         Vector3 _destination;
         float _speed;
@@ -23,6 +28,7 @@ namespace NSWorld.Agents
 
         float _stuckTimer;
         Vector3 _lastPosition;
+        float _lastSampleTime;
         bool _dispatched;
 
         public override string Name => "MoveTo";
@@ -40,10 +46,14 @@ namespace NSWorld.Agents
         }
 
         public Vector3 Destination => _destination;
+        public float Elapsed => ElapsedSeconds;
+        /// <summary>Why the last run failed — for logs and the HUD.</summary>
+        public string FailureReason { get; private set; }
 
         protected override void OnBegin()
         {
             _stuckTimer = 0f;
+            _lastSampleTime = Time.time;
             _dispatched = false;
             _lastPosition = Context.Position;
 
@@ -55,7 +65,7 @@ namespace NSWorld.Agents
         protected override ActionStatus OnTick(float deltaSeconds)
         {
             var locomotion = Context.Locomotion;
-            if (locomotion == null) return ActionStatus.Failure;
+            if (locomotion == null) return Fail("no locomotion");
 
             if (!_dispatched)
             {
@@ -66,10 +76,10 @@ namespace NSWorld.Agents
                     _destination = snapped;
                     _dispatched = locomotion.SetDestination(_destination);
                 }
-                if (!_dispatched) return ActionStatus.Failure;
+                if (!_dispatched) return Fail("destination not on NavMesh");
             }
 
-            if (locomotion.IsPathInvalid) return ActionStatus.Failure;
+            if (locomotion.IsPathInvalid) return Fail("no path");
 
             float planarDistance = Vector3.ProjectOnPlane(
                 locomotion.Position - _destination, Vector3.up).magnitude;
@@ -79,12 +89,20 @@ namespace NSWorld.Agents
 
             // Stuck detection: making no headway for long enough is a failure, not a hang. Failing
             // fast lets the agent replan instead of standing against a wall for the rest of the day.
-            if (!locomotion.IsPathPending && deltaSeconds > 0f)
+            if (deltaSeconds <= 0f || locomotion.IsPathPending)
             {
-                float observedSpeed = Vector3.Distance(locomotion.Position, _lastPosition) / deltaSeconds;
-                _stuckTimer = observedSpeed < 0.15f ? _stuckTimer + deltaSeconds : 0f;
+                // Paused or still pathing: do not count this time against progress.
+                _lastSampleTime = Time.time;
                 _lastPosition = locomotion.Position;
-                if (_stuckTimer > StuckTimeoutSeconds) return ActionStatus.Failure;
+            }
+            else if (Time.time - _lastSampleTime >= StuckSampleRealSeconds)
+            {
+                float realElapsed = Time.time - _lastSampleTime;
+                float observedSpeed = Vector3.Distance(locomotion.Position, _lastPosition) / realElapsed;
+                _stuckTimer = observedSpeed < 0.15f ? _stuckTimer + realElapsed : 0f;
+                _lastPosition = locomotion.Position;
+                _lastSampleTime = Time.time;
+                if (_stuckTimer > StuckTimeoutRealSeconds) return Fail("stuck");
             }
 
             return ActionStatus.Running;
@@ -93,6 +111,12 @@ namespace NSWorld.Agents
         protected override void OnEnd(bool interrupted)
         {
             if (interrupted) Context?.Locomotion?.Stop();
+        }
+
+        ActionStatus Fail(string reason)
+        {
+            FailureReason = reason;
+            return ActionStatus.Failure;
         }
     }
 }

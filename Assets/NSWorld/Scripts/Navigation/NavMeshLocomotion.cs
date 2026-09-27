@@ -22,6 +22,7 @@ namespace NSWorld.Navigation
         NavMeshAgent _agent;
         ILocomotionAnimator _animator;
         bool _destinationSet;
+        Vector3 _requested;
 
         public NavMeshAgent Agent => _agent;
 
@@ -64,6 +65,11 @@ namespace NSWorld.Navigation
             {
                 if (!_destinationSet) return true;
                 if (_agent.pathPending) return false;
+                // A partial path ends at the edge of the reachable NavMesh, not at the destination:
+                // reaching its end is not arriving.
+                if (_agent.pathStatus == NavMeshPathStatus.PathPartial &&
+                    Vector3.ProjectOnPlane(transform.position - _requested, Vector3.up).magnitude > arrivalTolerance * 2f)
+                    return false;
                 if (_agent.remainingDistance > arrivalTolerance) return false;
                 // remainingDistance can read 0 for a frame before the path exists; require either
                 // no path left, or a genuinely stopped agent.
@@ -87,6 +93,7 @@ namespace NSWorld.Navigation
                 return false;
 
             target = hit.position;
+            _requested = target;
             _agent.isStopped = false;
             _destinationSet = _agent.SetDestination(target);
             return _destinationSet;

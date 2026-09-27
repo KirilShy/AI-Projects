@@ -113,7 +113,8 @@ namespace NSWorld.Agents
 
         void OnDestroy()
         {
-            if (!IsInitialized) return;
+            // A domain reload during play-mode exit clears non-serialized state before teardown.
+            if (!IsInitialized || Actions == null || _simulation == null) return;
             Actions.ActionFinished -= OnActionFinished;
             Actions.Abort();
             _simulation.UnregisterTickable(this);

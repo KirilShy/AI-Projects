@@ -16,8 +16,9 @@ MonoBehaviour:
   seed: 20260801
   deterministicEntityIds: 1
   citizenCount: 120
-  cleanerBotCount: 0
-  deliveryBotCount: 0
+  cleanerBotCount: 16
+  deliveryBotCount: 10
+  repairBotCount: 5
   vehicleCount: 80
   showHud: 1
   drawAgentGizmos: 1

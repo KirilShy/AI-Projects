@@ -5,6 +5,7 @@ using NSWorld.Bridge;
 using NSWorld.Core;
 using NSWorld.Navigation;
 using NSWorld.Presentation;
+using NSWorld.Robotics;
 using NSWorld.Vehicles;
 using NSWorld.World;
 using NSWorld.World.Generation;
@@ -109,6 +110,7 @@ namespace NSWorld.EditorTools
 
             AddSystem<NavMeshNavigationService>(root, "Navigation");
             AddSystem<PoiRegistry>(root, "Places");
+            AddSystem<TaskBoard>(root, "Task Board");
 
             GameObject districtGo = AddSystem<CityDistrictGenerator>(root, "District",
                 out CityDistrictGenerator generator);
@@ -123,7 +125,9 @@ namespace NSWorld.EditorTools
             SetPrivateField(spawner, "citizenDefinition", citizen);
             SetPrivateField(spawner, "defaultSchedule", schedule);
 
+            AddSystem<CityServices>(root, "City Services");
             AddSystem<TrafficSystem>(root, "Traffic");
+            AddSystem<RobotFleet>(root, "Robot Fleet");
             AddSystem<RemoteDecisionService>(root, "AI Bridge");
 
             _ = districtGo;

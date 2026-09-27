@@ -20,8 +20,9 @@ namespace NSWorld.Core
 
         [Header("Population")]
         [Min(0)] public int citizenCount = 120;
-        [Min(0)] public int cleanerBotCount;   // Phase 4
-        [Min(0)] public int deliveryBotCount;  // Phase 4
+        [Min(0)] public int cleanerBotCount = 16;
+        [Min(0)] public int deliveryBotCount = 10;
+        [Min(0)] public int repairBotCount = 5;
         [Min(0)] public int vehicleCount = 80;
 
         [Header("Diagnostics")]

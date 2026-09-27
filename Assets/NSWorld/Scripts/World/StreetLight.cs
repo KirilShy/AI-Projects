@@ -24,8 +24,12 @@ namespace NSWorld.World
         float _pendingSwitchTime = -1f;
         bool _pendingState;
         bool _isOn = true;
+        bool _wantOn;
+        bool _broken;
+        float _nextFlicker;
 
         public bool IsOn => _isOn;
+        public bool IsBroken => _broken;
 
         void Awake()
         {
@@ -36,6 +40,12 @@ namespace NSWorld.World
 
         void Update()
         {
+            if (_broken)
+            {
+                Flicker();
+                return;
+            }
+
             if (_pendingSwitchTime < 0f || Time.time < _pendingSwitchTime) return;
             _pendingSwitchTime = -1f;
             ApplyImmediate(_pendingState);
@@ -43,9 +53,34 @@ namespace NSWorld.World
 
         public void SetOn(bool on)
         {
+            _wantOn = on;
+            if (_broken) return;
             if (_isOn == on && _pendingSwitchTime < 0f) return;
             _pendingState = on;
             _pendingSwitchTime = Time.time + Random.Range(0f, switchOnJitterSeconds);
+        }
+
+        /// <summary>A failed lamp: dark when it should be lit, with the odd dying flicker.</summary>
+        public void Break()
+        {
+            _broken = true;
+            _pendingSwitchTime = -1f;
+            ApplyImmediate(false);
+        }
+
+        public void Repair()
+        {
+            _broken = false;
+            ApplyImmediate(_wantOn);
+        }
+
+        void Flicker()
+        {
+            if (!_wantOn || Time.time < _nextFlicker) return;
+            // Mostly dark; a brief stutter every few seconds reads as "faulty" from a block away.
+            bool on = !_isOn && Random.value < 0.5f;
+            ApplyImmediate(on);
+            _nextFlicker = Time.time + (on ? Random.Range(0.04f, 0.15f) : Random.Range(1.5f, 5f));
         }
 
         void ApplyImmediate(bool on)
