@@ -84,9 +84,46 @@ namespace NSWorld.Agents.Citizens
                 return;
             }
 
+            if (TryBuildModel(body.transform, definition, variantIndex)) return;
+
             _humans ??= new HumanBodyBuilder(color => Material(color));
             HumanRig rig = _humans.Build(body.transform, new System.Random(variantIndex * 7919 + 17), definition.height);
             body.AddComponent<HumanGait>().Bind(rig);
+        }
+
+        // Quaternius "Ultimate Modular Men" characters (CC0) in Resources/People, authored in
+        // metres at about 1.86 m tall (see CharacterModelImporter).
+        static readonly string[] ModelNames = { "Casual", "Formal", "Suit", "Worker", "Punk" };
+        const float ModelHeight = 1.86f;
+        static GameObject[] _models;
+
+        static bool TryBuildModel(Transform body, AgentDefinition definition, int variantIndex)
+        {
+            if (_models == null)
+            {
+                var loaded = new List<GameObject>(ModelNames.Length);
+                foreach (string name in ModelNames)
+                {
+                    var model = Resources.Load<GameObject>("People/" + name);
+                    if (model != null) loaded.Add(model);
+                }
+                _models = loaded.ToArray();
+            }
+            if (_models.Length == 0) return false;
+
+            var random = new System.Random(variantIndex * 7919 + 17);
+            GameObject prefab = _models[random.Next(_models.Length)];
+            GameObject instance = Object.Instantiate(prefab, body, false);
+            instance.name = "Model";
+            float height = definition.height * (0.92f + (float)random.NextDouble() * 0.14f);
+            instance.transform.localScale = prefab.transform.localScale * (height / ModelHeight);
+            instance.transform.localPosition = Vector3.zero;
+
+            var animation = instance.GetComponentInChildren<Animation>();
+            if (animation == null) return true;
+            animation.cullingType = AnimationCullingType.BasedOnRenderers;
+            body.gameObject.AddComponent<CharacterAnimator>().Bind(animation);
+            return true;
         }
 
         Material Material(Color color, Color? emission = null)
