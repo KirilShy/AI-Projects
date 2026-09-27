@@ -80,6 +80,7 @@ namespace NSWorld.Robotics
         TaskBoard _board;
         RobotFleet _fleet;
         Coroutine _loop;
+        int _loopGeneration;
 
         public int InitializationOrder => 130; // after the fleet (120)
 
@@ -89,6 +90,34 @@ namespace NSWorld.Robotics
         /// </summary>
         public static float FirstPickSeconds { get; private set; }
 
+        /// <summary>
+        /// Switches the dispatcher on or off at runtime (the in-game settings). Off behaves exactly like
+        /// an offline model: nothing is reserved for it and robots bid locally at once.
+        ///
+        /// The running loop is retired rather than stopped: stopping a coroutine mid-request would skip
+        /// disposing its web request, so a request already in flight finishes and its answer is dropped.
+        /// </summary>
+        public bool DispatcherEnabled
+        {
+            get => dispatcherEnabled;
+            set
+            {
+                if (dispatcherEnabled == value) return;
+                dispatcherEnabled = value;
+                _loopGeneration++;
+                _loop = null;
+
+                if (value)
+                {
+                    StartLoop();
+                    return;
+                }
+                FirstPickSeconds = 0f;
+                SetStatus("AI dispatcher: off — robots bid locally");
+                _context?.World.ClearFact(SummaryFact);
+            }
+        }
+
         public void Initialize(SimulationContext context)
         {
             _context = context;
@@ -96,26 +125,41 @@ namespace NSWorld.Robotics
             _board = context.GetService<TaskBoard>();
             _fleet = context.GetService<RobotFleet>();
 
-            if (!dispatcherEnabled || _board == null || _fleet == null)
+            if (!dispatcherEnabled)
             {
                 SetStatus("AI dispatcher: off — robots bid locally");
                 return;
             }
-            SetStatus($"AI dispatcher: connecting to {model}…");
-            _loop = StartCoroutine(DispatchLoop());
+            StartLoop();
         }
 
         public void Shutdown()
         {
             FirstPickSeconds = 0f;
+            _loopGeneration++;
             if (_loop != null) StopCoroutine(_loop);
+            _loop = null;
             _context = null;
         }
 
-        IEnumerator DispatchLoop()
+        void StartLoop()
+        {
+            if (_context == null) return;
+            if (_board == null || _fleet == null || !gameObject.activeInHierarchy)
+            {
+                SetStatus("AI dispatcher: off — robots bid locally");
+                return;
+            }
+            SetStatus($"AI dispatcher: connecting to {model}…");
+            _loop = StartCoroutine(DispatchLoop(_loopGeneration));
+        }
+
+        /// <param name="generation">The loop exits as soon as this no longer matches, i.e. once the
+        /// dispatcher has been switched off (or off and on again, which starts a fresh loop).</param>
+        IEnumerator DispatchLoop(int generation)
         {
             yield return new WaitForSecondsRealtime(3f); // let the fleet settle into its first bids
-            while (_context != null)
+            while (_context != null && generation == _loopGeneration)
             {
                 if (_context.Clock.Paused)
                 {
@@ -139,6 +183,7 @@ namespace NSWorld.Robotics
                 };
                 request.SetRequestHeader("Content-Type", "application/json");
                 yield return request.SendWebRequest();
+                if (_context == null || generation != _loopGeneration) yield break; // switched off meanwhile
 
                 if (request.result != UnityWebRequest.Result.Success)
                 {

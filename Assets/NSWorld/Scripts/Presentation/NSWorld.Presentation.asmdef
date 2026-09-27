@@ -6,6 +6,7 @@
         "NSWorld.Navigation",
         "NSWorld.World",
         "NSWorld.Agents",
+        "NSWorld.Robotics",
         "Unity.InputSystem"
     ],
     "includePlatforms": [],

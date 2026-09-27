@@ -36,6 +36,13 @@ namespace NSWorld.Presentation
 
         public int InitializationOrder => 210;
 
+        /// <summary>The player's "Show HUD" setting. Menus hide the HUD regardless, via <see cref="GameMenu.IsOpen"/>.</summary>
+        public bool Visible
+        {
+            get => visible;
+            set => visible = value;
+        }
+
         public void Initialize(SimulationContext context)
         {
             _context = context;
@@ -51,7 +58,7 @@ namespace NSWorld.Presentation
 
         void Update()
         {
-            if (_context == null) return;
+            if (_context == null || GameMenu.IsOpen) return;
 
             _fpsSmoothed = Mathf.Lerp(_fpsSmoothed, 1f / Mathf.Max(Time.unscaledDeltaTime, 0.0001f), 0.06f);
 
@@ -87,7 +94,7 @@ namespace NSWorld.Presentation
 
         void OnGUI()
         {
-            if (!visible || _context == null) return;
+            if (!visible || _context == null || GameMenu.IsOpen) return;
             EnsureStyles();
 
             DrawWorldPanel();
@@ -341,13 +348,13 @@ namespace NSWorld.Presentation
             {
                 GUI.Label(rect,
                     "WASD move · RMB look · MMB pan · wheel zoom · Tab camera mode · F follow · " +
-                    "V walk · Space pause · [ ] time scale", _label);
+                    "V walk · Space pause · [ ] time scale · Esc menu", _label);
                 return;
             }
 
             GUI.Label(rect,
-                "WASD walk · Shift run · mouse look · click a person to inspect · Esc free cursor · " +
-                "V stop walking · Space pause · [ ] time scale", _label);
+                "WASD walk · Shift run · mouse look · click a person to inspect · " +
+                "V stop walking · Space pause · [ ] time scale · Esc menu", _label);
 
             if (Cursor.lockState == CursorLockMode.Locked) DrawCrosshair();
             else

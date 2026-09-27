@@ -20,7 +20,8 @@ namespace NSWorld.Presentation
         public bool Select;       // left click
         public bool TogglePause;  // Space
         public bool ToggleWalk;   // V
-        public bool ReleaseCursor; // Esc
+        public bool Menu;         // Esc: open/close the pause menu, in every camera mode
+        public bool ToggleFullscreen; // F11
         public float TimeScaleStep;  // [ and ]
         public Vector2 PointerPosition;
     }
@@ -53,7 +54,8 @@ namespace NSWorld.Presentation
                 state.Focus = keyboard.fKey.wasPressedThisFrame;
                 state.TogglePause = keyboard.spaceKey.wasPressedThisFrame;
                 state.ToggleWalk = keyboard.vKey.wasPressedThisFrame;
-                state.ReleaseCursor = keyboard.escapeKey.wasPressedThisFrame;
+                state.Menu = keyboard.escapeKey.wasPressedThisFrame;
+                state.ToggleFullscreen = keyboard.f11Key.wasPressedThisFrame;
                 state.TimeScaleStep =
                     (keyboard.rightBracketKey.wasPressedThisFrame ? 1f : 0f) -
                     (keyboard.leftBracketKey.wasPressedThisFrame ? 1f : 0f);
@@ -76,7 +78,8 @@ namespace NSWorld.Presentation
             state.Focus = Input.GetKeyDown(KeyCode.F);
             state.TogglePause = Input.GetKeyDown(KeyCode.Space);
             state.ToggleWalk = Input.GetKeyDown(KeyCode.V);
-            state.ReleaseCursor = Input.GetKeyDown(KeyCode.Escape);
+            state.Menu = Input.GetKeyDown(KeyCode.Escape);
+            state.ToggleFullscreen = Input.GetKeyDown(KeyCode.F11);
             state.TimeScaleStep =
                 (Input.GetKeyDown(KeyCode.RightBracket) ? 1f : 0f) -
                 (Input.GetKeyDown(KeyCode.LeftBracket) ? 1f : 0f);

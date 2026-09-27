@@ -54,6 +54,10 @@ namespace NSWorld.Presentation
         [Tooltip("How far from the view centre to look for a pavement to stand on.")]
         [SerializeField] float walkSpawnSearchRadius = 40f;
 
+        [Header("Attract")]
+        [Tooltip("Degrees per real second the camera circles the district behind the main menu.")]
+        [SerializeField] float attractOrbitSpeed = 4f;
+
         SimulationContext _context;
         Camera _camera;
         Vector3 _targetPosition;
@@ -61,11 +65,65 @@ namespace NSWorld.Presentation
         float _flyYaw;
         float _flyPitch;
         WalkerBody _walker;
+        Vector3 _homeFocus;
+        float _homeDistance;
+        float _lookScale = 1f;
+        bool _inputEnabled = true;
+        bool _attract;
 
         public int InitializationOrder => 200; // last: it frames whatever the world turned out to be
 
         public CameraMode Mode => mode;
         public Transform FollowTarget { get; private set; }
+
+        /// <summary>
+        /// The player's mouse sensitivity, as a multiplier on the authored <c>lookSensitivity</c>.
+        /// A multiplier rather than a raw value so retuning the rig does not invalidate saved settings.
+        /// </summary>
+        public float LookSensitivityScale
+        {
+            get => _lookScale;
+            set => _lookScale = Mathf.Clamp(value, 0.1f, 5f);
+        }
+
+        /// <summary>
+        /// False while a menu is open: the rig keeps framing (a followed agent is still followed) but
+        /// reads no input, and the cursor is freed for the menu. Re-enabling in walk mode re-captures
+        /// the cursor, so Resume drops the player straight back into mouse-look.
+        /// </summary>
+        public bool InputEnabled
+        {
+            get => _inputEnabled;
+            set
+            {
+                if (_inputEnabled == value) return;
+                _inputEnabled = value;
+                if (!value) ReleaseCursor();
+                else if (mode == CameraMode.Walk) LockCursor();
+            }
+        }
+
+        /// <summary>
+        /// Title-screen backdrop: a slow orbit around the whole district. Switching it on leaves walk
+        /// and follow and re-frames the district, so the main menu always opens on the overview.
+        /// </summary>
+        public bool AttractMode
+        {
+            get => _attract;
+            set
+            {
+                if (_attract == value) return;
+                _attract = value;
+                if (!value) return;
+
+                if (mode == CameraMode.Walk) ExitWalk();
+                FollowTarget = null;
+                mode = CameraMode.Orbit;
+                focusPoint = _homeFocus;
+                orbitDistance = _homeDistance;
+                orbitPitch = Mathf.Clamp(orbitPitch, 22f, 40f);
+            }
+        }
 
         public void Initialize(SimulationContext context)
         {
@@ -76,6 +134,8 @@ namespace NSWorld.Presentation
             focusPoint = new Vector3(bounds.center.x, 0f, bounds.center.z);
             orbitDistance = Mathf.Clamp(
                 Mathf.Max(bounds.size.x, bounds.size.z) * 0.85f, minDistance, maxDistance);
+            _homeFocus = focusPoint;
+            _homeDistance = orbitDistance;
 
             ApplyOrbit(instant: true);
         }
@@ -94,11 +154,25 @@ namespace NSWorld.Presentation
             Vector3 euler = transform.eulerAngles;
             _flyPitch = euler.x;
             _flyYaw = euler.y;
+
+            // The bootstrap may already have framed the district (it runs first); only fall back to
+            // the authored orbit when there is no simulation to frame.
+            if (_context != null) return;
+            _homeFocus = focusPoint;
+            _homeDistance = orbitDistance;
         }
 
         void Update()
         {
-            CameraInputState input = CameraInput.Read();
+            if (_attract)
+            {
+                orbitYaw += attractOrbitSpeed * Time.unscaledDeltaTime;
+                ApplyOrbit(instant: false);
+                SmoothTowardsTarget();
+                return;
+            }
+
+            CameraInputState input = _inputEnabled ? CameraInput.Read() : default;
 
             if (input.CycleMode) CycleMode();
             if (input.ToggleWalk) ToggleWalk();
@@ -119,11 +193,18 @@ namespace NSWorld.Presentation
                 case CameraMode.Follow: UpdateFollow(input); break;
             }
 
+            SmoothTowardsTarget();
+        }
+
+        void SmoothTowardsTarget()
+        {
             float t = 1f - Mathf.Exp(-smoothing * Time.unscaledDeltaTime);
             transform.SetPositionAndRotation(
                 Vector3.Lerp(transform.position, _targetPosition, t),
                 Quaternion.Slerp(transform.rotation, _targetRotation, t));
         }
+
+        float LookSpeed => lookSensitivity * _lookScale;
 
         void HandleSimulationHotkeys(CameraInputState input)
         {
@@ -144,8 +225,8 @@ namespace NSWorld.Presentation
         {
             if (input.OrbitDrag)
             {
-                orbitYaw += input.Look.x * lookSensitivity * 2f;
-                orbitPitch = Mathf.Clamp(orbitPitch - input.Look.y * lookSensitivity * 2f, 5f, 88f);
+                orbitYaw += input.Look.x * LookSpeed * 2f;
+                orbitPitch = Mathf.Clamp(orbitPitch - input.Look.y * LookSpeed * 2f, 5f, 88f);
             }
 
             if (input.PanDrag || input.Move.sqrMagnitude > 0.01f)
@@ -184,8 +265,8 @@ namespace NSWorld.Presentation
         {
             if (input.OrbitDrag)
             {
-                _flyYaw += input.Look.x * lookSensitivity;
-                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * lookSensitivity, -88f, 88f);
+                _flyYaw += input.Look.x * LookSpeed;
+                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * LookSpeed, -88f, 88f);
             }
 
             if (Mathf.Abs(input.Zoom) > 0.0001f)
@@ -209,8 +290,8 @@ namespace NSWorld.Presentation
 
             if (input.OrbitDrag)
             {
-                _flyYaw += input.Look.x * lookSensitivity;
-                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * lookSensitivity, -20f, 70f);
+                _flyYaw += input.Look.x * LookSpeed;
+                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * LookSpeed, -20f, 70f);
             }
 
             if (Mathf.Abs(input.Zoom) > 0.0001f)
@@ -226,13 +307,14 @@ namespace NSWorld.Presentation
 
         void UpdateWalk(CameraInputState input)
         {
-            if (input.ReleaseCursor) ReleaseCursor();
-            else if (input.Select && Cursor.lockState != CursorLockMode.Locked) LockCursor();
+            // Esc belongs to the pause menu, which frees the cursor itself; a click re-captures it after
+            // focus was lost some other way (alt-tab, the Editor).
+            if (input.Select && Cursor.lockState != CursorLockMode.Locked) LockCursor();
 
             if (Cursor.lockState == CursorLockMode.Locked)
             {
-                _flyYaw += input.Look.x * lookSensitivity;
-                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * lookSensitivity, -85f, 85f);
+                _flyYaw += input.Look.x * LookSpeed;
+                _flyPitch = Mathf.Clamp(_flyPitch - input.Look.y * LookSpeed, -85f, 85f);
             }
 
             float speed = input.Boost ? runSpeed : walkSpeed;
