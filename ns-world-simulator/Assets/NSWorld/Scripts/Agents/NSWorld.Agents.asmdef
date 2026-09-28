@@ -1,0 +1,19 @@
+{
+    "name": "NSWorld.Agents",
+    "rootNamespace": "NSWorld.Agents",
+    "references": [
+        "NSWorld.Core",
+        "NSWorld.Navigation",
+        "NSWorld.World",
+        "Unity.AI.Navigation"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

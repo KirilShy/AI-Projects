@@ -1,0 +1,19 @@
+{
+    "name": "NSWorld.World",
+    "rootNamespace": "NSWorld.World",
+    "references": [
+        "NSWorld.Core",
+        "NSWorld.Navigation",
+        "Unity.AI.Navigation",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

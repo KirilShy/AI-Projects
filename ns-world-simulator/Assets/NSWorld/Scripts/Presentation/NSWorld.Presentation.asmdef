@@ -1,0 +1,22 @@
+{
+    "name": "NSWorld.Presentation",
+    "rootNamespace": "NSWorld.Presentation",
+    "references": [
+        "NSWorld.Core",
+        "NSWorld.Navigation",
+        "NSWorld.World",
+        "NSWorld.Agents",
+        "NSWorld.Robotics",
+        "NSWorld.Audio",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

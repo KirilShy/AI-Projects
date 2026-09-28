@@ -1,0 +1,28 @@
+{
+    "name": "NSWorld.Editor",
+    "rootNamespace": "NSWorld.EditorTools",
+    "references": [
+        "NSWorld.Core",
+        "NSWorld.Navigation",
+        "NSWorld.World",
+        "NSWorld.Agents",
+        "NSWorld.Presentation",
+        "NSWorld.Bridge",
+        "Unity.AI.Navigation",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "NSWorld.Vehicles",
+        "NSWorld.Robotics"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

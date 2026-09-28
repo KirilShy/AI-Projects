@@ -1,0 +1,21 @@
+{
+    "name": "NSWorld.Audio",
+    "rootNamespace": "NSWorld.Audio",
+    "references": [
+        "NSWorld.Core",
+        "NSWorld.Navigation",
+        "NSWorld.World",
+        "NSWorld.Agents",
+        "NSWorld.Vehicles",
+        "NSWorld.Robotics"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

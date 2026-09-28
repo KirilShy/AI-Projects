@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 90fded89242a661449b7f4275e7e99a2, type: 3}
+  m_Name: Schedule_OfficeWorker
+  m_EditorClassIdentifier: NSWorld.Agents::NSWorld.Agents.Citizens.DailySchedule
+  personalOffsetHours: 0.75
+  entries:
+  - activity: 0
+    startHour: 22.5
+    endHour: 7
+    placeBinding: 0
+    placeType: 0
+    priority: 1.1
+    servesNeed: 1
+  - activity: 1
+    startHour: 8.5
+    endHour: 12.5
+    placeBinding: 1
+    placeType: 0
+    priority: 0.9
+    servesNeed: 5
+  - activity: 2
+    startHour: 12.5
+    endHour: 13.5
+    placeBinding: 2
+    placeType: 3
+    priority: 0.85
+    servesNeed: 2
+  - activity: 1
+    startHour: 13.5
+    endHour: 17.5
+    placeBinding: 1
+    placeType: 0
+    priority: 0.9
+    servesNeed: 5
+  - activity: 3
+    startHour: 17.5
+    endHour: 20
+    placeBinding: 2
+    placeType: 4
+    priority: 0.7
+    servesNeed: 4
+  - activity: 5
+    startHour: 20
+    endHour: 22.5
+    placeBinding: 0
+    placeType: 0
+    priority: 0.8
+    servesNeed: 1
