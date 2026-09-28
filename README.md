@@ -93,6 +93,12 @@ Assets/NSWorld/Scripts/
   Editor/       scene builder, render pipeline setup
 ```
 
+## Credits
+
+- Vehicles: [Kenney Car Kit](https://kenney.nl/assets/car-kit) (CC0)
+- People and robot models: [Quaternius](https://quaternius.com) (CC0)
+- Everything else (city, sky, sound, UI) is generated in code.
+
 ## Licence
 
-Proprietary — NS Robotics.
+[MIT](LICENSE) © 2026 Kiril Shynkarenko. The third-party models above are CC0 (public domain).
