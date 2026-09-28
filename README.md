@@ -4,6 +4,9 @@ A consolidated collection of AI/ML projects, each in its own subdirectory.
 
 ## Projects
 
+### [ns-world-simulator](ns-world-simulator/)
+Unity 6 (URP) city simulation where autonomous cleaning, delivery and repair robots keep a living city running. 120 citizens with daily schedules, 80 cars driven by the Intelligent Driver Model, and a robot fleet that bids for jobs on a task board, optionally dispatched by a local LLM (Qwen 2.5 7B via Ollama) that explains each assignment. Includes a first-person walk mode, menus, and fully procedural sound.
+
 ### [brain-tumor-mri-classifier](brain-tumor-mri-classifier/)
 PyTorch CNN for detecting brain tumors from MRI scans. Trains and evaluates end-to-end in a Jupyter notebook with GPU (CUDA) support, achieving 96.57% test accuracy on 128×128 images.
 
