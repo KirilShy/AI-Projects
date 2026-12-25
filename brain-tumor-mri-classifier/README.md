@@ -11,7 +11,6 @@ Works on CPU or NVIDIA GPU (CUDA 12.x). Training + evaluation live in a single J
 ```
 .
 ├─ Main.ipynb               # training + evaluation
-├─ main.py                  # optional script version (same pipeline)
 ├─ requirements.txt
 ├─ .gitignore
 ├─ models/                  # (ignored) saved weights
@@ -79,11 +78,6 @@ Notes:
 - Mixed precision (`torch.cuda.amp`) auto-enables when CUDA is available.
 - Small speedups: `torch.backends.cudnn.benchmark = True`, use `channels_last`.
 
-### Script (optional)
-```bash
-python main.py --data-root data --epochs 25 --batch-size 32 --num-classes 4
-```
-
 ## Model
 - **Backbone:** Simple CNN — 3×Conv (32→64→128) + ReLU + MaxPool → Flatten → Linear(256) → Dropout(0.5) → Linear(num_classes)
 - **Input:** 128×128 RGB, normalized to mean/std = `[0.5, 0.5, 0.5]`
@@ -101,7 +95,7 @@ _(Your numbers may vary with split/seed/GPU.)_
 ```python
 import torch, torchvision.transforms as T
 from PIL import Image
-from main import SimpleCNN  # if the model class is in main.py
+# SimpleCNN is defined in Main.ipynb: run that cell first
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 model = SimpleCNN(num_classes=4).to(device)

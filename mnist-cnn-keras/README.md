@@ -2,7 +2,7 @@
 
 A tiny convolutional neural network that hits **~98.28% test accuracy** on the classic MNIST handwritten digits dataset.
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KirilShy/AI-ML/blob/main/mnist_project.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KirilShy/AI-Projects/blob/main/mnist-cnn-keras/mnist_project.ipynb)
 
 ---
 
