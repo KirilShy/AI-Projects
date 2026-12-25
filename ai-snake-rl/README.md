@@ -1,37 +1,21 @@
-# Snake Game AI with Reinforcement Learning 🐍🤖
+# Snake with reinforcement learning
 
-This project demonstrates how an AI can learn to play the Snake game using **Reinforcement Learning**.  
-The game environment is built with **Python** and **Pygame**, and the AI logic is structured in a modular way for future improvements.
-
-## 🔥 Features
-- Classic Snake game implemented with `pygame`
-- AI agent that learns through reinforcement learning principles
-- Clean and modular code (`game.py`, `agent.py`, `helper.py`, `model.py`)
-- Easy to extend (e.g., adding Deep Q-Learning, training visualization)
-
-## 🛠️ Installation
-Clone the repository and install the dependencies:
+A small neural network learns to play Snake by trial and error. It sees where the food is, where it is heading and whether the next step is dangerous, and it is rewarded for eating and punished for dying. Written in PyTorch, with the game in Pygame.
 
 ```bash
-git clone https://github.com/KirilShy/ai-snake-rl.git
-cd ai-snake-rl
+git clone https://github.com/KirilShy/AI-Projects.git
+cd AI-Projects/ai-snake-rl
 pip install -r requirements.txt
-```
-
-## ▶️ Run the game
-To run the AI Snake game:
-```bash
 python agent.py
 ```
 
-## 📌 Project Structure
-```
-ai_snake/
-│-- agent.py     # AI agent logic and training loop
-│-- game.py      # Snake game environment
-│-- helper.py    # Utility functions and constants
-│-- model.py     # Neural network model (if used)
-│-- arial.ttf    # Font used for rendering
-```
+A window opens with the game, and a chart shows the score after each round.
 
-Made by [Kiril](https://github.com/KirilShy)
+| File | |
+|---|---|
+| `game.py` | The game and its rewards |
+| `agent.py` | What the agent sees, its memory and the training loop |
+| `model.py` | The network and one Q-learning step |
+| `helper.py` | The chart |
+
+The design and most of the code follow Patrick Loeber's tutorial [snake-ai-pytorch](https://github.com/patrickloeber/snake-ai-pytorch). I worked through it to understand Q-learning.
